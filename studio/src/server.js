@@ -5,8 +5,9 @@ import pg from 'pg';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateForLead, shotsDir, tmpDir, loadStoredPage, buildStoredPage, replacePageHtml, regeneratePage, skillInfo } from './generate.js';
+import { generateForLead, regenerateMessage, shotsDir, tmpDir, loadStoredPage, buildStoredPage, replacePageHtml, regeneratePage, skillInfo } from './generate.js';
 import { htmlPrompt } from './prompts.js';
+import { GENDERS, renderMessage } from './message.js';
 import { llmConfigured, MODEL } from './llm.js';
 import { photosEnabled, photoSources, shopPhoto } from './images.js';
 
@@ -235,14 +236,14 @@ app.put('/api/settings/:key', async (req, reply) => {
   return r.rowCount ? { ok: true } : reply.code(404).send({ error: 'Không có khoá này' });
 });
 
-const OUTREACH_SQL = `SELECT o.id, o.business_id, o.status, o.message, o.message_original, o.demo_title, o.confidence,
+const OUTREACH_SQL = `SELECT o.id, o.business_id, o.status, o.message, o.message_original, o.message_template IS NOT NULL AS has_template, bz.owner_gender, o.demo_title, o.confidence,
             o.lead_score, o.human_score, o.fit_score, o.judge_issues, o.error, o.created_at, o.sent_at, o.tokens_in, o.tokens_out, o.tokens_cached,
             o.shots, left(md5(coalesce(o.shots::text, '')), 10) AS shots_v, o.site_plan->'old_site'->>'url' AS old_site_url,
             o.site_plan->'brand' AS brand,
             (SELECT jsonb_agg(jsonb_build_object('slug', p->>'slug', 'title', p->>'title', 'kind', p->>'kind')) FROM jsonb_array_elements(o.llm_pages) p) AS llm_list,
             l.name, l.phone, l.industry, l.area, l.source, l.score, l.website_label, l.website_url, l.review_count, l.rating,
             l.score_reasons, l.maps_url, l.facebook_url
-     FROM outreach o JOIN a_leads l ON l.id = o.business_id`;
+     FROM outreach o JOIN a_leads l ON l.id = o.business_id JOIN businesses bz ON bz.id = o.business_id`;
 
 app.get('/api/outreach', async (req) => {
   const statuses = String(req.query.status || 'draft,approved,generating,failed').split(',');
@@ -266,6 +267,42 @@ app.patch('/api/outreach/:id', async (req, reply) => {
     if (res.error) return reply.code(400).send(res);
   }
   return { ok: true };
+});
+
+// Đổi giới tính người nhận của lead → thay lại xưng hô trong các tin nhắn chưa gửi (ghi đè bản đã sửa tay)
+app.patch('/api/outreach/:id/gender', async (req, reply) => {
+  const gender = String(req.body?.gender || '');
+  if (!GENDERS.includes(gender)) return reply.code(400).send({ error: 'Giới tính không hợp lệ' });
+  const o = (await pool.query('SELECT business_id FROM outreach WHERE id = $1', [Number(req.params.id)])).rows[0];
+  if (!o) return reply.code(404).send({ error: 'Không có bản demo này' });
+  await pool.query('UPDATE businesses SET owner_gender = $2 WHERE id = $1', [o.business_id, gender]);
+  const open = (await pool.query(
+    `SELECT id, message_template FROM outreach WHERE business_id = $1 AND status IN ('draft','approved') AND message_template IS NOT NULL`, [o.business_id])).rows;
+  for (const x of open) {
+    const m = renderMessage(x.message_template, gender);
+    await pool.query('UPDATE outreach SET message = $2, message_original = $2, updated_at = now() WHERE id = $1', [x.id, m]);
+  }
+  return { ok: true, updated: open.length };
+});
+
+// Viết lại tin nhắn theo khung chuẩn (không dựng lại demo): 1 bản, hoặc hàng loạt mọi bản chưa gửi
+app.post('/api/outreach/:id/rewrite-message', async (req, reply) => {
+  if (!llmConfigured()) return reply.code(400).send({ error: 'Chưa cấu hình LLM trong .env' });
+  try { return await regenerateMessage(pool, Number(req.params.id)); }
+  catch (e) { return reply.code(e.status || 500).send({ error: String(e.message || e).slice(0, 300) }); }
+});
+app.post('/api/outreach/rewrite-messages', async (req, reply) => {
+  if (!llmConfigured()) return reply.code(400).send({ error: 'Chưa cấu hình LLM trong .env' });
+  const ids = (await pool.query(`SELECT id FROM outreach WHERE status IN ('draft','approved') ORDER BY id`)).rows.map((x) => x.id);
+  const failed = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, ids.length) }, async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      try { await regenerateMessage(pool, id); } catch (e) { failed.push({ id, error: String(e.message || e).slice(0, 200) }); }
+    }
+  }));
+  return { total: ids.length, ok: ids.length - failed.length, failed };
 });
 
 // Thao tác hàng loạt: approve | skip | sent | draft

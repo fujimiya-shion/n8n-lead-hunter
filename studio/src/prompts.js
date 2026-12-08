@@ -1,6 +1,7 @@
 import { FONTS } from './brand.js';
 import { DIRECTIONS, directionText } from './directions.js';
 import { VISUAL_STYLES, visualText } from './visualstyles.js';
+import { MESSAGE_RULES } from './message.js';
 
 export function leadFacts(lead) {
   const lines = [
@@ -37,14 +38,8 @@ const planSystems = Array.from({ length: PLAN_VARIANTS }, () => `Bạn là freel
 và viết tin nhắn chào khách. Thiết kế có chủ đích, đúng cá tính của doanh nghiệp và khách hàng của họ, không "giống AI". Chỉ trả lời bằng 1 object JSON hợp lệ.
 Thông tin cụ thể (THÔNG TIN KHÁCH, NGƯỜI GỬI, WEBSITE HIỆN TẠI nếu có, các demo gần đây) nằm ở tin nhắn của người dùng.
 
-VIỆC 1 — "message": tin nhắn Zalo gửi chủ doanh nghiệp
-- 3 đến 5 câu, dưới 600 ký tự. Xưng "em", gọi "anh/chị". Mở đầu tự nhiên, KHÔNG "Kính gửi", "Xin chào Quý khách".
-- Nhắc đúng 1 điểm cụ thể, có thật của shop lấy từ THÔNG TIN KHÁCH. Không bịa.
-- Nếu KHÔNG có WEBSITE HIỆN TẠI: nói em đã làm thử bản demo giao diện cho shop (vài màn hình), gửi kèm ảnh để anh/chị xem.
-- Nếu CÓ WEBSITE HIỆN TẠI: nói em đã làm thử bản LÀM MỚI giao diện cho website hiện tại (giữ nội dung, làm lại giao diện), gửi kèm ảnh để anh/chị xem. Được nhắc nhẹ 1 điểm yếu cụ thể của web cũ, không chê bai.
-- Kết bằng 1 câu hỏi mở nhẹ nhàng. Không ép mua, không nói giá. Tối đa 1 emoji. Không dùng cụm sáo rỗng ("giải pháp toàn diện", "nâng tầm", "bứt phá").
-- Ký tên NGƯỜI GỬI ở dòng cuối.
-- CHỈ viết tiếng Việt có dấu: tuyệt đối không chèn chữ Hán/Trung, chữ Nhật, chữ Hàn hay câu tiếng Anh.
+VIỆC 1 — "message": tin nhắn Zalo chào khách (gửi kèm ảnh bộ demo).
+${MESSAGE_RULES}
 
 VIỆC 2 — "brand": nhận diện cho bộ demo, hợp với nghiệp vụ thật (xem NGHIỆP VỤ THẬT) và KHÁCH HÀNG của doanh nghiệp:
 - "style": PHONG CÁCH THỊ GIÁC (cảm xúc, màu, font, hình khối, hoạ tiết). Hỏi: khách của doanh nghiệp này là ai, họ cần cảm thấy gì khi vào web?
@@ -98,7 +93,7 @@ ${oldSite.brief}
 MÀU WEBSITE CŨ: ${oldSite.colors.join(', ')}${oldSite.primary ? ` (màu thương hiệu chính: ${oldSite.primary})` : ''}.
 → BẮT BUỘC giữ đúng bộ màu này (primary = màu thương hiệu chính của web cũ; accent/secondary lấy từ các màu còn lại nếu hợp) để khách nhận ra thương hiệu của mình; chỉ chỉnh độ đậm/nhạt khi cần cho dễ đọc. Style chọn sao cho hợp với bộ màu và nghiệp vụ.
 ` : ''}
-NGƯỜI GỬI: ${sender.name} — ${sender.intro}. (tin nhắn gửi chủ "${lead.name}", ký tên "${sender.name}")
+NGƯỜI GỬI: ${sender.name}. (tin nhắn gửi "${lead.name}"; tên người gửi nằm trong câu "Em là ${sender.name}…", KHÔNG ký tên cuối tin)
 SỐ MÀN HÌNH: 1 đến ${maxScreens}.
 ${recent ? `CÁC DEMO GẦN ĐÂY: ${recent}\n` : ''}`;
   return [{ role: 'system', content: system }, { role: 'user', content: user }];
@@ -162,7 +157,7 @@ export function judgeMessages(lead, message, demoSummary, { oldSite = null } = {
   const user = `Một kỹ sư web sắp tự tay gửi tin nhắn Zalo kèm ảnh demo website cho chủ doanh nghiệp sau:
 ${leadFacts(lead)}
 
-TIN NHẮN (dòng cuối là chữ ký tên người gửi — đó là cách kết thúc bình thường, KHÔNG phải bị cắt cụt):
+TIN NHẮN (giọng gen Z miền Nam với "nè, nhen, nha, hong, á" là CỐ Ý, đúng phong cách người gửi — KHÔNG trừ điểm vì điều đó; cách gọi "bên mình"/"bạn" là do chưa biết giới tính người nhận, cũng là cố ý):
 """${message}"""
 
 ${oldSite ? `Bộ demo là bản LÀM MỚI website hiện tại của khách. Nội dung thật lấy từ web cũ (được dùng, KHÔNG tính là bịa):\n${oldSite.brief}\n\n` : ''}TÓM TẮT BỘ DEMO (nhiều trang):

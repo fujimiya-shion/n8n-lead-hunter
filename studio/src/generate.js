@@ -6,7 +6,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chat, parseJson, MODEL, JUDGE_MODEL } from './llm.js';
-import { planMessages, htmlPrompt, withSkill, judgeMessages, CLICHES } from './prompts.js';
+import { planMessages, htmlPrompt, withSkill, judgeMessages, CLICHES, leadFacts } from './prompts.js';
+import { renderMessage, messageIssues, messageOnlyPrompt } from './message.js';
 import { normalizePlan } from './spec.js';
 import { illustration, shopPhoto } from './images.js';
 import { buildLlmPage } from './llmhtml.js';
@@ -31,7 +32,7 @@ async function setting(pool, key, fallback) {
 
 async function loadLead(pool, businessId) {
   const r = await pool.query(
-    `SELECT a.*, b.category, b.address FROM a_leads a JOIN businesses b ON b.id = a.id WHERE a.id = $1`, [businessId]);
+    `SELECT a.*, b.category, b.address, b.owner_gender FROM a_leads a JOIN businesses b ON b.id = a.id WHERE a.id = $1`, [businessId]);
   if (!r.rows[0]) throw new Error(`Không tìm thấy lead ${businessId}`);
   return r.rows[0];
 }
@@ -76,7 +77,7 @@ function humanPenalty(message) {
   for (const c of CLICHES) if (low.includes(c)) { p += 15; issues.push(`Cụm sáo rỗng: "${c}"`); }
   const emojis = (message.match(/\p{Extended_Pictographic}/gu) || []).length;
   if (emojis > 2) { p += 10; issues.push(`Nhiều emoji (${emojis})`); }
-  if (message.length > 700) { p += 10; issues.push(`Tin nhắn dài (${message.length} ký tự)`); }
+  if (message.length > 800) { p += 10; issues.push(`Tin nhắn dài (${message.length} ký tự)`); } // khung chuẩn 3 đoạn dài ~600–750 ký tự
   if (message.length < 150) { p += 10; issues.push('Tin nhắn quá ngắn'); }
   // MiMo thỉnh thoảng lọt chữ Hán/Nhật/Hàn vào tiếng Việt
   const cjk = message.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+/g);
@@ -165,6 +166,8 @@ export async function generateForLead(pool, businessId) {
     prompts.plan = planMessages(lead, sender, maxScreens, recent.brand, { oldSite });
     const plan = normalizePlan(await askJson(prompts.plan, 5000), maxScreens);
     if (!plan.message) throw new Error('LLM không trả về tin nhắn');
+    const template = plan.message; // còn token xưng hô
+    plan.message = renderMessage(template, lead.owner_gender); // bản gửi đi, theo giới tính đã chọn cho lead
     const screens = plan.screens.length ? plan.screens : [{ slug: 'trang-chu', title: 'Trang chủ', kind: 'page', brief: '' }];
     await fs.rm(shotsDir(id), { recursive: true, force: true });
     const brandSvg = await illustration(pool, plan.brand.illustration);
@@ -223,16 +226,16 @@ export async function generateForLead(pool, businessId) {
     const sig = String(sender.name || '').toLowerCase();
     const judgeIssues = (Array.isArray(judge.issues) ? judge.issues : []).map(String)
       .filter((x) => !(/chữ ký|ký tên|cắt cụt|bị cắt|dở dang/i.test(x) && (!sig || x.toLowerCase().includes(sig) || /chữ ký|ký tên/i.test(x))));
-    const allIssues = [...judgeIssues, ...hp.issues, ...issues].slice(0, 6);
+    const allIssues = [...messageIssues(template, lead.name), ...judgeIssues, ...hp.issues, ...issues].slice(0, 6);
 
     await pool.query(
       `UPDATE outreach SET status = 'draft', message = $2, message_original = $2, demo_title = $3,
          lead_score = $4, human_score = $5, fit_score = $6, confidence = $7, judge_issues = $8,
-         tokens_in = $9, tokens_out = $10, site_plan = $11, llm_pages = $12, shots = $13, prompts = $14, tokens_cached = $15, error = NULL, updated_at = now()
+         tokens_in = $9, tokens_out = $10, site_plan = $11, llm_pages = $12, shots = $13, prompts = $14, tokens_cached = $15, message_template = $16, error = NULL, updated_at = now()
        WHERE id = $1`,
       [id, plan.message, pages.map((p) => p.title).join(' · '), leadScore, human, fit, confidence, JSON.stringify(allIssues),
         tokensIn, tokensOut, JSON.stringify({ brand: plan.brand, screens, old_site: old ? { url: old.url, via: old.via } : null }),
-        JSON.stringify(pages), JSON.stringify(shots), JSON.stringify(prompts), tokensCached]);
+        JSON.stringify(pages), JSON.stringify(shots), JSON.stringify(prompts), tokensCached, template]);
     for (const p of pages) {
       await pool.query(`INSERT INTO page_versions (outreach_id, slug, source, prompt, html) VALUES ($1, $2, 'llm', $3, $4)`,
         [id, p.slug, JSON.stringify(p.prompt), p.html]);
@@ -243,6 +246,36 @@ export async function generateForLead(pool, businessId) {
       [id, String(e.message || e).slice(0, 1000), tokensIn, tokensOut, tokensCached]);
     throw e;
   }
+}
+
+/**
+ * Viết lại RIÊNG tin nhắn theo khung chuẩn cho 1 bản demo chưa gửi (draft/approved) — không dựng lại demo.
+ * Ghi đè cả bản đã sửa tay. Điểm "tự nhiên" giữ nguyên; cảnh báo về tin nhắn được kiểm lại.
+ */
+export async function regenerateMessage(pool, outreachId) {
+  const o = (await pool.query(`SELECT id, business_id, status, site_plan, judge_issues FROM outreach WHERE id = $1`, [outreachId])).rows[0];
+  if (!o) throw Object.assign(new Error('Không có bản demo này'), { status: 404 });
+  if (!['draft', 'approved'].includes(o.status)) throw Object.assign(new Error('Chỉ viết lại tin nhắn cho bản chưa gửi'), { status: 400 });
+  const lead = await loadLead(pool, o.business_id);
+  const sender = { name: await setting(pool, 'outreach_sender_name', 'em') };
+  const msgs = messageOnlyPrompt(leadFacts(lead), sender, lead.name, { screens: o.site_plan?.screens || [], oldSiteUrl: o.site_plan?.old_site?.url || null });
+  const r = await chat({ messages: msgs, maxTokens: 1500, temperature: 0.8, json: true });
+  let template;
+  try { template = String(parseJson(r.content).message || '').trim(); } catch { template = ''; }
+  if (!template) throw new Error(`LLM không trả về tin nhắn (finish_reason=${r.finishReason})`);
+  const message = renderMessage(template, lead.owner_gender);
+  // bỏ cảnh báo cũ về tin nhắn, thêm cảnh báo của bản mới
+  // giữ lại cảnh báo về DEMO; bỏ mọi cảnh báo về tin nhắn cũ (không còn đúng với bản mới)
+  const old = (o.judge_issues || []).map(String)
+    .filter((x) => /bảng giá|màn hình|trang|ảnh|demo|giao diện|html|thiết kế|web cũ|nội dung/i.test(x))
+    .filter((x) => !/tin nhắn|câu|giọng|mở đầu|xưng|chữ ký|emoji|sáo rỗng|chào/i.test(x));
+  const issues = [...messageIssues(template, lead.name), ...humanPenalty(message).issues, ...old].slice(0, 6);
+  await pool.query(
+    `UPDATE outreach SET message = $2, message_original = $2, message_template = $3, judge_issues = $4,
+       tokens_in = coalesce(tokens_in, 0) + $5, tokens_out = coalesce(tokens_out, 0) + $6, tokens_cached = coalesce(tokens_cached, 0) + $7, updated_at = now()
+     WHERE id = $1`,
+    [outreachId, message, template, JSON.stringify(issues), r.tokensIn || 0, r.tokensOut || 0, r.tokensCached || 0]);
+  return { id: outreachId, message };
 }
 
 // ---------- sửa 1 màn hình sau khi đã tạo (trang 8082): sửa tay HTML hoặc chỉnh prompt rồi gen lại ----------

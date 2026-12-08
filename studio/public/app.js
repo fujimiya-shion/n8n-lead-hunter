@@ -420,6 +420,21 @@ function DemosPage() {
   <//>`;
 }
 
+// Chọn giới tính người nhận → đổi xưng hô trong tin nhắn (Nữ: chị · Nam: anh · Chưa rõ: bên mình/bạn)
+const GENDER_OPTS = [{ value: 'female', label: 'Nữ (chị)' }, { value: 'male', label: 'Nam (anh)' }, { value: 'unknown', label: 'Chưa rõ' }];
+function GenderSwitch({ r, edited, onChanged }) {
+  const { message, modal } = A.App.useApp();
+  if (!r.has_template || !['draft', 'approved'].includes(r.status)) return null;
+  const apply = async (g) => {
+    try { await api(`/api/outreach/${r.id}/gender`, { method: 'PATCH', body: { gender: g } }); onChanged(); }
+    catch (e) { message.error(e.message); }
+  };
+  const change = (g) => (edited
+    ? modal.confirm({ title: 'Đổi xưng hô?', content: 'Tin nhắn sẽ được dựng lại từ bản gốc, phần bạn sửa tay sẽ mất.', okText: 'Đổi', cancelText: 'Huỷ', onOk: () => apply(g) })
+    : apply(g));
+  return html`<${A.Segmented} size="small" options=${GENDER_OPTS} value=${r.owner_gender || 'unknown'} onChange=${change} />`;
+}
+
 // ---------------------------------------------------------------- chi tiết 1 bản demo
 function DemoDrawer({ id, onClose }) {
   const { status, refreshStatus, version } = useStudio();
@@ -453,6 +468,16 @@ function DemoDrawer({ id, onClose }) {
     onOk: async () => { try { await api(`/api/leads/${r.business_id}/regenerate`, { method: 'POST', body: {} }); message.success('Đã thêm vào hàng đợi'); refreshStatus(); onClose(); } catch (e) { message.error(e.message); } },
   });
   const copy = async (fn, label) => { try { await fn(); message.success(`Đã copy ${label}`); } catch (e) { message.error(`Không copy được: ${e.message}`); } };
+  const [rewriting, setRewriting] = useState(false);
+  const reloadMsg = async () => { clearTimeout(saveTimer.current); saveTimer.current = null; setSaved(''); setMsg(''); await load(); };
+  const rewrite = () => modal.confirm({
+    title: 'Viết lại tin nhắn theo khung chuẩn?', content: 'Chỉ viết lại tin nhắn, giữ nguyên demo. Phần bạn sửa tay sẽ mất.', okText: 'Viết lại', cancelText: 'Huỷ',
+    onOk: async () => {
+      setRewriting(true);
+      try { await api(`/api/outreach/${id}/rewrite-message`, { method: 'POST', body: {} }); message.success('Đã viết lại tin nhắn'); await reloadMsg(); }
+      catch (e) { message.error(e.message); } finally { setRewriting(false); }
+    },
+  });
   const thr = status.ready_threshold;
   const issues = r?.judge_issues || [];
 
@@ -481,6 +506,11 @@ function DemoDrawer({ id, onClose }) {
           ${r.message != null && html`<${A.Card} size="small" title="Tin nhắn Zalo" className="msg-box"
             extra=${html`<${A.Space}>${saved && html`<${Text} type="secondary" style=${{ fontSize: 12 }}>${saved}</${Text}>`}
               ${editable && msg !== r.message_original && html`<${A.Button} size="small" type="link" onClick=${() => onMsg(r.message_original)}>Khôi phục bản gốc<//>`}<//>`}>
+            ${editable && html`<${A.Flex} gap=${8} align="center" wrap="wrap" style=${{ marginBottom: 10 }}>
+              <${GenderSwitch} r=${r} edited=${msg !== r.message_original} onChanged=${reloadMsg} />
+              <span style=${{ flex: 1 }} />
+              <${A.Button} size="small" loading=${rewriting} icon=${html`<${I.ReloadOutlined} />`} onClick=${rewrite}>Viết lại tin nhắn<//>
+            <//>`}
             <${A.Input.TextArea} value=${msg} readOnly=${!editable} autoSize=${{ minRows: 7, maxRows: 16 }} onChange=${(e) => onMsg(e.target.value)} variant="borderless" style=${{ padding: 0 }} />
             <${Text} type="secondary" style=${{ fontSize: 12 }}>${msg.length} ký tự</${Text}>
           <//>`}
@@ -611,6 +641,8 @@ function SendPage() {
         <${A.Space} direction="vertical" size=${12} style=${{ width: '100%' }}>
           ${step('phone', 1, html`Copy SĐT: <span style=${{ fontVariantNumeric: 'tabular-nums' }}>${r.phone}</span>`, 'Tìm số này trong Zalo của bạn',
             html`<${A.Button} icon=${html`<${I.CopyOutlined} />`} onClick=${() => copy('phone', () => copyText(r.phone), 'SĐT')}>Copy<//>`)}
+          ${r.has_template && html`<${A.Flex} gap=${8} align="center"><${Text} type="secondary" style=${{ fontSize: 12 }}>Xưng hô:</${Text}>
+            <${GenderSwitch} r=${r} edited=${r.message !== r.message_original} onChanged=${() => reload(true)} /><//>`}
           ${step('msg', 2, 'Copy tin nhắn', 'Dán vào khung chat (chưa bấm gửi)',
             html`<${A.Button} icon=${html`<${I.CopyOutlined} />`} onClick=${() => copy('msg', () => copyText(r.message), 'tin nhắn')}>Copy<//>`)}
           <${A.Card} size="small" style=${{ background: '#fafafa' }}><${Paragraph} style=${{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 13 }}>${r.message}</${Paragraph}><//>
