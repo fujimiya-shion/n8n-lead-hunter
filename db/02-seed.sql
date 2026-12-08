@@ -16,4 +16,11 @@ INSERT INTO locations (name, query) VALUES
   ('Quận 3',      'Quận 3, Hồ Chí Minh, Vietnam'),
   ('Bình Thạnh',  'Bình Thạnh, Hồ Chí Minh, Vietnam'),
   ('Phú Nhuận',   'Phú Nhuận, Hồ Chí Minh, Vietnam'),
-  ('Thủ Đức',     'Thủ Đức, Hồ Chí Minh, Vietnam');
+  ('Thủ Đức',     'Thủ Đức, Hồ Chí Minh, Vietnam'),
+  ('Quận 8',      'Quận 8, Hồ Chí Minh, Vietnam'),
+  ('Tân Bình',    'Tân Bình, Hồ Chí Minh, Vietnam'),
+  ('Gò Vấp',      'Gò Vấp, Hồ Chí Minh, Vietnam'),
+  ('Quận 10',     'Quận 10, Hồ Chí Minh, Vietnam'),
+  ('Tân Phú',     'Tân Phú, Hồ Chí Minh, Vietnam'),
+  ('Bình Tân',    'Bình Tân, Hồ Chí Minh, Vietnam'),
+  ('Quận 12',     'Quận 12, Hồ Chí Minh, Vietnam');
