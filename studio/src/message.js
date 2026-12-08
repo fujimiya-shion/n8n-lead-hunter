@@ -17,8 +17,10 @@ export const hasTokens = (t) => /\{(Chi_oi|Chi|chi|ben_chi|ban)\}/.test(String(t
 /** Token lạ LLM tự bịa (vd {anh_chi}) → báo lỗi để sửa trước khi gửi */
 export const strayTokens = (t) => String(t || '').replace(TOKEN_RE, '').match(/\{[^{}\s]{1,20}\}/g) || [];
 
-/** LLM hay chép ký hiệu ★ từ dữ liệu đánh giá Google → đổi thành chữ "sao" (tin nhắn không dùng emoji/ký hiệu) */
-export const cleanTemplate = (t) => String(t || '').replace(/\s*★/g, ' sao').trim();
+/** Chuẩn hoá chữ LLM hay viết sai luật: ★ (chép từ dữ liệu đánh giá) → "sao"; "form" → "biểu mẫu" */
+export const cleanTemplate = (t) => String(t || '').replace(/\s*★/g, ' sao')
+  .replace(/(?<![\p{L}])form(?![\p{L}])/gu, 'biểu mẫu') // LLM rất hay viết "form đăng ký" dù đã dặn
+  .trim();
 
 export function renderMessage(template, gender = 'unknown') {
   const i = Math.max(0, GENDERS.indexOf(gender));
@@ -35,8 +37,9 @@ XƯNG HÔ: CHƯA biết người nhận là nam hay nữ → KHÔNG viết thẳ
   Không dùng token nào khác.
 
 KHUNG BẮT BUỘC — đúng 2 đoạn, cách nhau 1 dòng trống, tổng 320–480 ký tự (đếm cả token). DEMO ĐI TRƯỚC, GIỚI THIỆU BẢN THÂN ĐI SAU:
-1) Chào + demo, 1 câu: "Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho {ben_chi} (như ảnh kèm theo) — ưu tiên phần <1–2 tính năng CHÍNH có trong bộ demo, theo nhu cầu khách của họ> cho khách xem rõ trên điện thoại luôn."
-   (Có WEBSITE HIỆN TẠI → "…em có dựng thử bản làm mới giao diện website cho {ben_chi} (như ảnh kèm theo) — …")
+1) Chào + demo, 1 câu: "Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho <TÊN DOANH NGHIỆP GỌN> (như ảnh kèm theo) — ưu tiên phần <1–2 tính năng CHÍNH có trong bộ demo, theo nhu cầu khách của họ> cho khách xem rõ trên điện thoại luôn."
+   (Có WEBSITE HIỆN TẠI → "…em có dựng thử bản làm mới giao diện website cho <TÊN DOANH NGHIỆP GỌN> (như ảnh kèm theo) — …")
+   <TÊN DOANH NGHIỆP GỌN> = tên người ta hay gọi, giữ loại hình + tên riêng, viết hoa kiểu thường (không VIẾT HOA TOÀN BỘ), BỎ địa chỉ, chi nhánh, số điện thoại, từ khoá SEO, phần sau dấu "-", "|", "(" (vd "PHÒNG KHÁM MẮT BS HUẾ BV175" → "Phòng khám mắt BS Huế"; "Nha khoa ABC - Niềng răng Quận 7 uy tín" → "Nha khoa ABC").
 2) Giới thiệu + lý do + câu hỏi, đúng 3 câu theo thứ tự:
    - Nguyên văn: "Em là <TÊN NGƯỜI GỬI>, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ."
    - "Thấy <loại hình gọi gọn + "mình", vd phòng khám mình / trung tâm mình / xưởng mình / công ty mình> <1 điểm CÓ THẬT từ THÔNG TIN KHÁCH, khen nhẹ BẰNG LỜI, vd "trên Google được học viên khen nhiều quá" — chỉ khen về đánh giá khi điểm từ 4.5 và có từ 20 review; nếu không thì chọn điểm khác có thật (fanpage đông người theo dõi, đang chạy quảng cáo…)> mà <khoảng trống: chưa có web riêng / web hiện tại đang lỗi gì đó>, nên em làm thử bản này."
@@ -47,7 +50,7 @@ CẤM: emoji; link/URL/tên miền/số điện thoại (dễ bị report lừa 
 CHỈ viết tiếng Việt có dấu, đúng chính tả (vd "hiện tại", không viết nhầm "hiện lại"): tuyệt đối không chèn chữ Hán/Trung, chữ Nhật, chữ Hàn, câu tiếng Anh hay từ tiếng Anh xen giữa câu (không "basic", "ok", "online", "form" → dùng "đơn giản", "ổn", "trực tuyến", "biểu mẫu đăng ký"; riêng "website", "web", "Google", "Zalo", "fanpage" thì được).
 
 VÍ DỤ (phòng khám, chưa có website):
-Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho {ben_chi} (như ảnh kèm theo) — ưu tiên phần thông tin bác sĩ với đặt lịch khám cho khách xem rõ trên điện thoại luôn.
+Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho Nha khoa Minh Tâm (như ảnh kèm theo) — ưu tiên phần thông tin bác sĩ với đặt lịch khám cho khách xem rõ trên điện thoại luôn.
 
 Em là Lợi, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ. Thấy phòng khám mình trên Google được nhiều bệnh nhân khen quá mà chưa có web riêng, nên em làm thử bản này. {Chi} xem qua thử thấy hợp không nhé, cần chỉnh gì thêm cứ nhắn em sửa cho ạ!`;
 
@@ -58,6 +61,10 @@ export function messageIssues(template, leadName = '') {
   const issues = [];
   if (!hasTokens(t)) issues.push('Tin nhắn không có chỗ xưng hô đổi được → nút Nam/Nữ không có tác dụng, kiểm tra lại cách gọi');
   if (/\p{Extended_Pictographic}/u.test(t)) issues.push('Tin nhắn có emoji — xoá trước khi gửi');
+  // phải có tên doanh nghiệp (ít nhất 1 chữ riêng trong tên, bỏ các chữ chỉ loại hình)
+  const GENERIC = new Set('phòng khám nha khoa trung tâm công ty tnhh cổ phần cty dịch vụ viện thẩm mỹ spa xưởng cửa hàng shop văn bằng lái xe đào tạo tiếng anh hàn nhật trung tư vấn du học quận thủ đức hồ chí minh hcm tp bác sĩ bs ths the and of'.split(' '));
+  const own = String(leadName).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2 && !GENERIC.has(w));
+  if (own.length && !own.some((w) => low.includes(w))) issues.push('Tin nhắn chưa nhắc tên doanh nghiệp');
   const stray = strayTokens(t);
   if (stray.length) issues.push(`Tin nhắn còn token lạ ${stray.join(' ')} — sửa trước khi gửi`);
   if (/https?:\/\/|www\.|\b[a-z0-9-]+\.(com|vn|net|org|io)\b/i.test(t)) issues.push('Tin nhắn có link/tên miền (dễ bị report lừa đảo) — xoá trước khi gửi');
