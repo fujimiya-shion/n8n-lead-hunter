@@ -52,8 +52,15 @@ export function cleanHtml(raw) {
   return h;
 }
 
-/** Gắn ảnh thật cho mọi <img data-query>; không có ảnh → khối màu thương hiệu có minh hoạ (không để ô xám trống) */
-export async function resolveHtmlImages(pool, html, { brandSvg = null, monogram = '', ctx = {} } = {}) {
+// Từ khoá ảnh dài/cụ thể quá thì kho ảnh hay không có ảnh đạt → thử lại bằng 3 rồi 2 từ đầu (vd "ophthalmologist eye exam bright clinic" → "ophthalmologist eye exam")
+const shorterQueries = (q) => { const w = String(q || '').trim().split(/\s+/); return [w.slice(0, 3), w.slice(0, 2)].filter((x) => x.length >= 2 && x.length < w.length).map((x) => x.join(' ')); };
+
+// Hết ảnh → khối nền trang trí theo màu thương hiệu (chuyển màu nhẹ + lưới chấm). KHÔNG dùng emoji/clipart: nhìn rẻ tiền, lạc tông.
+const PATTERN_STYLE = 'background:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--p) 22%,transparent) 1.2px,transparent 0) 0 0/20px 20px,'
+  + 'linear-gradient(135deg,color-mix(in srgb,var(--p) 16%,var(--surface)),color-mix(in srgb,var(--a) 14%,var(--surface)))';
+
+/** Gắn ảnh thật cho mọi <img data-query>; không có ảnh → khối nền hoạ tiết màu thương hiệu (không để ô xám trống, không emoji) */
+export async function resolveHtmlImages(pool, html, { ctx = {} } = {}) {
   const used = new Set();
   const credits = new Set();
   const tags = [...html.matchAll(/<img\b[^>]*>/gi)].map((m) => m[0]);
@@ -77,11 +84,14 @@ export async function resolveHtmlImages(pool, html, { brandSvg = null, monogram 
       shopUsed = true;
       rep = `<img src="${escAttr(ctx.shopPhoto)}" alt="${escAttr(alt)}" class="${escAttr(cls)}" loading="eager">`;
     } else if (q || wantShop || siteN) {
-      const url = await pickPhoto(pool, q || alt, { used, credits, ctx });
+      let url = null;
+      for (const query of [q || alt, ...shorterQueries(q || alt)]) {
+        url = await pickPhoto(pool, query, { used, credits, ctx });
+        if (url) break;
+      }
       rep = url
         ? `<img src="${escAttr(url)}" alt="${escAttr(alt)}" class="${escAttr(cls)}" loading="eager">`
-        : `<div role="img" aria-label="${escAttr(alt)}" class="${escAttr(cls.replace(/\bobject-\S+/g, ''))} grid place-items-center overflow-hidden bg-soft">
-             ${brandSvg ? `<div class="w-1/3 max-w-[180px] opacity-90 [&>svg]:h-auto [&>svg]:w-full">${brandSvg}</div>` : `<span class="font-head text-5xl font-bold text-primary opacity-60">${escAttr(monogram)}</span>`}</div>`;
+        : `<div role="img" aria-label="${escAttr(alt)}" class="${escAttr(cls.replace(/\bobject-\S+/g, ''))}" style="${PATTERN_STYLE}"></div>`;
     } else if (src && !/^data:image\//i.test(src)) {
       rep = ''; // ảnh từ URL lạ do LLM tự bịa → bỏ
     } else continue;
@@ -91,9 +101,8 @@ export async function resolveHtmlImages(pool, html, { brandSvg = null, monogram 
 }
 
 /** Dựng trang hoàn chỉnh từ HTML của LLM */
-export async function buildLlmPage(pool, { raw, plan, view, lead, brandSvg, ctx = {} }) {
+export async function buildLlmPage(pool, { raw, plan, view, lead, ctx = {} }) {
   const name = lead.name.split(/[|–—]/)[0].trim();
-  const monogram = (plan.brand.logo_text || name).split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   const cleaned = cleanHtml(raw);
   if (cleaned.replace(/<[^>]+>/g, '').trim().length < 80) throw new Error('HTML rỗng hoặc quá ngắn');
   if (!/data-section\s*=|<section\b|<header\b/i.test(cleaned)) throw new Error('Không có cấu trúc HTML (cần thẻ header/section có data-section)');
@@ -102,7 +111,7 @@ export async function buildLlmPage(pool, { raw, plan, view, lead, brandSvg, ctx 
     const missing = [!/<header\b|<nav\b|data-section\s*=\s*["']header/i.test(cleaned) && 'header', !/<footer\b/i.test(cleaned) && 'footer', blocks < 4 && `chỉ có ${blocks} khối`].filter(Boolean);
     if (missing.length) throw new Error(`Trang chưa đầy đủ: thiếu ${missing.join(', ')}`);
   }
-  const { html, credits } = await resolveHtmlImages(pool, cleaned, { brandSvg, monogram, ctx });
+  const { html, credits } = await resolveHtmlImages(pool, cleaned, { ctx });
   const credit = credits.length ? `<div class="py-3 text-center text-xs text-muted">Ảnh: ${credits.join(', ')}</div>` : '';
   return shell({ plan, title: `${view.title} – ${name}`, body: html + (view.kind === 'page' ? credit : '') });
 }

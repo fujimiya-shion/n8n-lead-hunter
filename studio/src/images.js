@@ -1,5 +1,5 @@
 // Ảnh thật cho demo, thử lần lượt: Pixabay → Unsplash → Pexels → Openverse (không cần key, chỉ CC0/public domain)
-// Hết nguồn → hình minh hoạ vector Iconify. Có cache trong DB.
+// Hết nguồn → khối nền hoạ tiết màu thương hiệu (llmhtml.js). Có cache trong DB.
 // Ảnh Pixabay/Openverse được TẢI VỀ và nhúng vào trang (data URI): đúng điều khoản không hotlink, chụp ổn định hơn.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -13,7 +13,6 @@ const KEYS = {
 };
 const OPENVERSE = process.env.OPENVERSE_ENABLED !== 'false';
 const MEDIA_DIR = path.join(process.env.DATA_DIR || '/data', 'media');
-const ILLU_SETS = ['fluent-emoji-flat', 'streamline-color', 'noto', 'fluent-color', 'flat-color-icons'];
 const UA = { 'User-Agent': 'lead-studio/1.0 (local demo generator)' };
 
 export const photosEnabled = () => Boolean(KEYS.pixabay || KEYS.unsplash || KEYS.pexels || OPENVERSE);
@@ -102,29 +101,6 @@ export async function sitePhoto(url) {
     const d = await toDataUri(url);
     return d.length > 12000 ? d : null; // ~9KB ảnh gốc
   } catch { return null; }
-}
-
-/** SVG minh hoạ màu từ Iconify cho 1 từ khoá tiếng Anh */
-export async function illustration(pool, keyword) {
-  const k = String(keyword || '').toLowerCase().trim();
-  if (!k) return null;
-  const cached = await cacheGet(pool, 'iconify', k);
-  if (cached) return cached.svg || null;
-  let svg = null;
-  try {
-    const names = (await get(`https://api.iconify.design/search?query=${encodeURIComponent(k)}&limit=40&prefixes=${ILLU_SETS.join(',')}`, {}, 12000)).icons || [];
-    const word = k.split(' ')[0];
-    // ưu tiên tên khớp đúng (tránh "tooth" → "bluetooth"), rồi theo thứ tự bộ icon ưa thích
-    const score = (n) => { const [set, name] = n.split(':'); return (name === k.replace(/ /g, '-') ? 0 : name === word ? 1 : name.startsWith(word) ? 2 : 5) * 10 + ILLU_SETS.indexOf(set); };
-    const best = names.filter((n) => n.split(':')[1].includes(word)).sort((a, b) => score(a) - score(b))[0];
-    if (best) {
-      const [set, name] = best.split(':');
-      const s = await fetch(`https://api.iconify.design/${set}/${name}.svg`, { headers: UA, signal: AbortSignal.timeout(12000) });
-      if (s.ok) svg = (await s.text()).replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+="[^"]*"/gi, '');
-    }
-  } catch { /* không có minh hoạ cũng được */ }
-  await cachePut(pool, 'iconify', k, { svg });
-  return svg;
 }
 
 /**

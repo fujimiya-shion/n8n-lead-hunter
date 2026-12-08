@@ -17,40 +17,39 @@ export const hasTokens = (t) => /\{(Chi_oi|Chi|chi|ben_chi|ban)\}/.test(String(t
 /** Token lạ LLM tự bịa (vd {anh_chi}) → báo lỗi để sửa trước khi gửi */
 export const strayTokens = (t) => String(t || '').replace(TOKEN_RE, '').match(/\{[^{}\s]{1,20}\}/g) || [];
 
+/** LLM hay chép ký hiệu ★ từ dữ liệu đánh giá Google → đổi thành chữ "sao" (tin nhắn không dùng emoji/ký hiệu) */
+export const cleanTemplate = (t) => String(t || '').replace(/\s*★/g, ' sao').trim();
+
 export function renderMessage(template, gender = 'unknown') {
   const i = Math.max(0, GENDERS.indexOf(gender));
   return String(template || '').replace(TOKEN_RE, (_, k) => TOKENS[k][i]);
 }
 
 /** Quy tắc viết tin nhắn — dùng chung cho bước lên kế hoạch demo và bước viết lại riêng tin nhắn */
-export const MESSAGE_RULES = `Tin nhắn Zalo gửi một người LẠ (có thể là chủ, cũng có thể là lễ tân cầm Zalo của shop). Viết đúng giọng người gửi: trẻ, thân thiện kiểu gen Z miền Nam, lễ phép, xưng "em".
-Dùng tự nhiên các từ: nè, nhen, nha, á, hong, liền, luôn, xịn — nhưng không lạm dụng (mỗi câu tối đa 1 từ đệm).
+export const MESSAGE_RULES = `Tin nhắn Zalo gửi một người LẠ (chủ hoặc người quản lý shop). Giọng người gửi: trẻ, lễ phép, gọn, tự nhiên như nhắn tay — "ạ", "nhé", "luôn" là đủ, KHÔNG dùng nè/nhen/hong/xịn. KHÔNG emoji.
 
 XƯNG HÔ: CHƯA biết người nhận là nam hay nữ → KHÔNG viết thẳng "anh", "chị", "anh/chị" để gọi người nhận. Dùng đúng các token sau (hệ thống tự thay khi gửi):
-  {Chi_oi}  = câu gọi ở đầu tin (thành "Chị ơi" / "Anh ơi" / "Chào bên mình ạ")
-  {Chi}     = người nhận, đứng ĐẦU câu (thành "Chị" / "Anh" / "Bên mình")
-  {chi}     = người nhận, giữa câu (thành "chị" / "anh" / "bên mình")
-  {ben_chi} = doanh nghiệp của người nhận (thành "bên chị" / "bên anh" / "bên mình")
-  {ban}     = người đang đọc Zalo, dùng trong câu nhờ chuyển lời và câu cảm ơn (thành "chị" / "anh" / "bạn")
-  Ngoại lệ duy nhất được viết chữ thường "anh/chị": cụm "anh/chị quản lý" trong câu nhờ chuyển lời. Không dùng token nào khác.
+  {Chi}     = người nhận, đứng ĐẦU câu (thành "Anh" / "Chị" / "Bên mình")
+  {chi}     = người nhận, giữa câu (thành "anh" / "chị" / "bên mình")
+  {ben_chi} = doanh nghiệp của người nhận (thành "bên anh" / "bên chị" / "bên mình")
+  Không dùng token nào khác.
 
-KHUNG BẮT BUỘC — 3 đoạn, cách nhau 1 dòng trống, tổng 450–650 ký tự (đếm cả token):
-1) Mở bằng "{Chi_oi}, " rồi NGAY câu đầu nói em có làm thử bản demo website cho <TÊN DOANH NGHIỆP, viết gọn tự nhiên như người ta hay gọi, bỏ đuôi địa chỉ/chi nhánh/từ khoá SEO> nè, {chi} xem qua mấy ảnh em gửi kèm nhen 👇
-   (Có WEBSITE HIỆN TẠI → "em có làm thử bản làm mới giao diện website cho <TÊN DOANH NGHIỆP> nè" — vẫn phải có tên doanh nghiệp.)
-2) "Em là <TÊN NGƯỜI GỬI>, em chuyên làm web cho <nhóm ngành của doanh nghiệp này, số nhiều, vd: mấy phòng khám nha khoa / mấy trung tâm du học với ngoại ngữ / mấy công ty cơ điện> á."
-   + 1 điểm CỤ THỂ, CÓ THẬT lấy từ THÔNG TIN KHÁCH (vd đánh giá Google cao, fanpage đông người theo dõi, đang chạy quảng cáo, web cũ bị lỗi…) và khoảng trống: khách của họ chưa có chỗ để xem kỹ / đặt lịch / đăng ký. Khen nhẹ, có web cũ thì chỉ nhắc nhẹ 1 điểm yếu, không chê.
-   + 1 LỢI ÍCH cụ thể gắn với tính năng có trong bộ demo, nói theo kết quả cho khách hàng của họ (vd "khách điền form đặt lịch xong là báo về {ben_chi} liền").
-3) "{Chi} xem thử giao diện vậy ok hong, chỗ nào cần chỉnh cứ nhắn em sửa liền nha. Nếu {ban} không phụ trách phần này thì nhờ {ban} chuyển giúp anh/chị quản lý xem thử với nhen. Em cảm ơn {ban} nhiều nè!" (được đổi chữ chút cho tự nhiên, giữ đủ 3 ý: hỏi về demo, nhờ chuyển lời, cảm ơn)
+KHUNG BẮT BUỘC — đúng 2 đoạn, cách nhau 1 dòng trống, tổng 320–480 ký tự (đếm cả token). DEMO ĐI TRƯỚC, GIỚI THIỆU BẢN THÂN ĐI SAU:
+1) Chào + demo, 1 câu: "Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho {ben_chi} (như ảnh kèm theo) — ưu tiên phần <1–2 tính năng CHÍNH có trong bộ demo, theo nhu cầu khách của họ> cho khách xem rõ trên điện thoại luôn."
+   (Có WEBSITE HIỆN TẠI → "…em có dựng thử bản làm mới giao diện website cho {ben_chi} (như ảnh kèm theo) — …")
+2) Giới thiệu + lý do + câu hỏi, đúng 3 câu theo thứ tự:
+   - Nguyên văn: "Em là <TÊN NGƯỜI GỬI>, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ."
+   - "Thấy <loại hình gọi gọn + "mình", vd phòng khám mình / trung tâm mình / xưởng mình / công ty mình> <1 điểm CÓ THẬT từ THÔNG TIN KHÁCH, khen nhẹ BẰNG LỜI, vd "trên Google được học viên khen nhiều quá" — chỉ khen về đánh giá khi điểm từ 4.5 và có từ 20 review; nếu không thì chọn điểm khác có thật (fanpage đông người theo dõi, đang chạy quảng cáo…)> mà <khoảng trống: chưa có web riêng / web hiện tại đang lỗi gì đó>, nên em làm thử bản này."
+   - Nguyên văn (thay token): "{Chi} xem qua thử thấy hợp không nhé, cần chỉnh gì thêm cứ nhắn em sửa cho ạ!"
+   Không thêm câu nào khác. KHÔNG nói mình ở đâu, làm ở công ty nào, chuyên ngành nào (không "ở SG", không "mảng web", không "làm IT", không "chuyên làm web cho mấy <ngành>").
 
-CẤM: link/URL/tên miền/số điện thoại (dễ bị report lừa đảo) — KỂ CẢ tên miền website hiện tại của chính họ (gọi là "website hiện tại của {ben_chi}"); nói giá; "em làm IT ở công ty…"/"làm thêm"; câu hỏi "có nhu cầu làm website không"; "xin phép làm phiền"; ký tên ở dòng cuối; quá 1 emoji; cụm sáo rỗng ("giải pháp toàn diện", "nâng tầm", "bứt phá", "chuyển đổi số"); bịa số liệu.
-CHỈ viết tiếng Việt có dấu: tuyệt đối không chèn chữ Hán/Trung, chữ Nhật, chữ Hàn hay câu tiếng Anh.
+CẤM: emoji; link/URL/tên miền/số điện thoại (dễ bị report lừa đảo) — KỂ CẢ tên miền website hiện tại của chính họ; nói giá; MỌI con số về doanh nghiệp (số review, số sao, điểm đánh giá, số người theo dõi, số năm…) — nói bằng lời thay vì số; "em làm IT ở công ty…"/"làm thêm"; câu hỏi "có nhu cầu làm website không"; "xin phép làm phiền"; ký tên ở dòng cuối; cụm sáo rỗng ("giải pháp toàn diện", "nâng tầm", "bứt phá", "chuyển đổi số"); bịa số liệu.
+CHỈ viết tiếng Việt có dấu, đúng chính tả (vd "hiện tại", không viết nhầm "hiện lại"): tuyệt đối không chèn chữ Hán/Trung, chữ Nhật, chữ Hàn, câu tiếng Anh hay từ tiếng Anh xen giữa câu (không "basic", "ok", "online", "form" → dùng "đơn giản", "ổn", "trực tuyến", "biểu mẫu đăng ký"; riêng "website", "web", "Google", "Zalo", "fanpage" thì được).
 
-VÍ DỤ (trung tâm du học, chưa có website):
-{Chi_oi}, em có làm thử bản demo website cho Trung tâm Du học Hàn Quốc ABC nè, {chi} xem qua mấy ảnh em gửi kèm nhen 👇
+VÍ DỤ (phòng khám, chưa có website):
+Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho {ben_chi} (như ảnh kèm theo) — ưu tiên phần thông tin bác sĩ với đặt lịch khám cho khách xem rõ trên điện thoại luôn.
 
-Em là Lợi, em chuyên làm web cho mấy trung tâm du học với ngoại ngữ á. Em thấy {ben_chi} làm TikTok với fanpage xịn lắm luôn, mà phụ huynh lên Google search thì chưa có trang riêng để coi khoá học hay đăng ký tư vấn. Nên bản demo này em làm sẵn trang khoá học, dịch vụ du học với form đăng ký, học viên điền xong là báo về trung tâm liền.
-
-{Chi} xem thử giao diện vậy ok hong, chỗ nào cần chỉnh cứ nhắn em sửa liền nha. Nếu {ban} không phụ trách phần này thì nhờ {ban} chuyển giúp anh/chị quản lý xem thử với nhen. Em cảm ơn {ban} nhiều nè!`;
+Em là Lợi, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ. Thấy phòng khám mình trên Google được nhiều bệnh nhân khen quá mà chưa có web riêng, nên em làm thử bản này. {Chi} xem qua thử thấy hợp không nhé, cần chỉnh gì thêm cứ nhắn em sửa cho ạ!`;
 
 /** Kiểm tra tin nhắn theo khung chuẩn bằng luật đơn giản (chạy trên bản mẫu còn token) */
 export function messageIssues(template, leadName = '') {
@@ -58,11 +57,15 @@ export function messageIssues(template, leadName = '') {
   const low = t.toLowerCase();
   const issues = [];
   if (!hasTokens(t)) issues.push('Tin nhắn không có chỗ xưng hô đổi được → nút Nam/Nữ không có tác dụng, kiểm tra lại cách gọi');
+  if (/\p{Extended_Pictographic}/u.test(t)) issues.push('Tin nhắn có emoji — xoá trước khi gửi');
   const stray = strayTokens(t);
   if (stray.length) issues.push(`Tin nhắn còn token lạ ${stray.join(' ')} — sửa trước khi gửi`);
   if (/https?:\/\/|www\.|\b[a-z0-9-]+\.(com|vn|net|org|io)\b/i.test(t)) issues.push('Tin nhắn có link/tên miền (dễ bị report lừa đảo) — xoá trước khi gửi');
   if (/(\+84|\b0)\d{8,10}\b/.test(t.replace(/[ .]/g, ''))) issues.push('Tin nhắn có số điện thoại — xoá trước khi gửi');
-  if (/làm it|công ty ở sg|làm thêm|xin phép làm phiền|có nhu cầu/.test(low)) issues.push('Tin nhắn còn câu đã bỏ khỏi khung chuẩn (làm IT / xin phép làm phiền / có nhu cầu…)');
+  if (/\d+([.,]\d+)?\s*(sao|★|review|lượt|đánh giá|người theo dõi|follow|năm kinh nghiệm)/iu.test(t)) issues.push('Tin nhắn có con số về doanh nghiệp (review, sao, follower…) — nói bằng lời thay vì số');
+  const en = t.match(/(?<![\p{L}])(basic|ok|okay|online|form|booking|update|landing|page|layout|ui|ux)(?![\p{L}])/giu);
+  if (en) issues.push(`Tin nhắn có từ tiếng Anh: ${[...new Set(en)].join(', ')} — đổi sang tiếng Việt`);
+  if (/làm it|ở sg|sài gòn|mảng web|làm thêm|xin phép làm phiền|có nhu cầu/.test(low)) issues.push('Tin nhắn còn câu đã bỏ khỏi khung chuẩn (làm IT / ở SG / mảng web / xin phép làm phiền / có nhu cầu…)');
   // \b của JS không hiểu chữ có dấu → tự kiểm biên chữ bằng \p{L}; bỏ qua "anh/chị quản lý" (được phép) và "tiếng Anh" (tên ngành)
   let plain = t.replace(/anh\/chị quản lý/giu, '').replace(/tiếng anh/giu, '');
   // tên riêng trong tên doanh nghiệp (vd "Nha khoa Minh Anh") không phải lời gọi người nhận

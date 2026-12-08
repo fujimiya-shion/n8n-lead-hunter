@@ -72,7 +72,7 @@ VIỆC 3 — "screens": các MÀN HÌNH của bộ demo (số lượng tối đa
 Trả về JSON đúng khung:
 {
   "message": "...",
-  "brand": { "style": "khoá phong cách thị giác", "direction": "khoá hướng nghệ thuật", "logo_text": "tên ngắn gọn để làm logo", "illustration": "1 danh từ TIẾNG ANH tượng trưng cho doanh nghiệp (vd tooth, glasses, car, house, book)",
+  "brand": { "style": "khoá phong cách thị giác", "direction": "khoá hướng nghệ thuật", "logo_text": "tên ngắn gọn để làm logo",
              "colors": { "primary": "#...", "accent": "#...", "secondary": "#...", "highlight": "#...", "ink": "#...", "surface": "#..." }, "font_heading": "...", "font_body": "..." },
   "screens": [ { "slug": "trang-chu", "title": "tên màn hình tiếng Việt", "kind": "page|section|modal", "brief": "..." } ]
 }`);
@@ -157,7 +157,7 @@ export function judgeMessages(lead, message, demoSummary, { oldSite = null } = {
   const user = `Một kỹ sư web sắp tự tay gửi tin nhắn Zalo kèm ảnh demo website cho chủ doanh nghiệp sau:
 ${leadFacts(lead)}
 
-TIN NHẮN (giọng gen Z miền Nam với "nè, nhen, nha, hong, á" là CỐ Ý, đúng phong cách người gửi — KHÔNG trừ điểm vì điều đó; cách gọi "bên mình"/"bạn" là do chưa biết giới tính người nhận, cũng là cố ý):
+TIN NHẮN (khung 2 đoạn ngắn, câu chào + giới thiệu cố định là CỐ Ý; cách gọi "bên mình" là do chưa biết giới tính người nhận, cũng là cố ý):
 """${message}"""
 
 ${oldSite ? `Bộ demo là bản LÀM MỚI website hiện tại của khách. Nội dung thật lấy từ web cũ (được dùng, KHÔNG tính là bịa):\n${oldSite.brief}\n\n` : ''}TÓM TẮT BỘ DEMO (nhiều trang):

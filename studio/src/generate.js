@@ -7,9 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chat, parseJson, MODEL, JUDGE_MODEL } from './llm.js';
 import { planMessages, htmlPrompt, withSkill, judgeMessages, CLICHES, leadFacts } from './prompts.js';
-import { renderMessage, messageIssues, messageOnlyPrompt } from './message.js';
+import { renderMessage, messageIssues, messageOnlyPrompt, cleanTemplate } from './message.js';
 import { normalizePlan } from './spec.js';
-import { illustration, shopPhoto } from './images.js';
+import { shopPhoto } from './images.js';
 import { buildLlmPage } from './llmhtml.js';
 import { oldSiteUrl, analyzeOldSite, oldSiteBrief, sitePhotoUrls } from './oldsite.js';
 import { shootPage } from './screenshot.js';
@@ -76,8 +76,8 @@ function humanPenalty(message) {
   let p = 0;
   for (const c of CLICHES) if (low.includes(c)) { p += 15; issues.push(`Cụm sáo rỗng: "${c}"`); }
   const emojis = (message.match(/\p{Extended_Pictographic}/gu) || []).length;
-  if (emojis > 2) { p += 10; issues.push(`Nhiều emoji (${emojis})`); }
-  if (message.length > 800) { p += 10; issues.push(`Tin nhắn dài (${message.length} ký tự)`); } // khung chuẩn 3 đoạn dài ~600–750 ký tự
+  if (emojis > 0) { p += 10; issues.push(`Tin nhắn có emoji (${emojis})`); }
+  if (message.length > 540) { p += 10; issues.push(`Tin nhắn dài (${message.length} ký tự)`); } // khung chuẩn 2 đoạn ~400–500 ký tự
   if (message.length < 150) { p += 10; issues.push('Tin nhắn quá ngắn'); }
   // MiMo thỉnh thoảng lọt chữ Hán/Nhật/Hàn vào tiếng Việt
   const cjk = message.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+/g);
@@ -166,11 +166,10 @@ export async function generateForLead(pool, businessId) {
     prompts.plan = planMessages(lead, sender, maxScreens, recent.brand, { oldSite });
     const plan = normalizePlan(await askJson(prompts.plan, 5000), maxScreens);
     if (!plan.message) throw new Error('LLM không trả về tin nhắn');
-    const template = plan.message; // còn token xưng hô
+    const template = cleanTemplate(plan.message); // còn token xưng hô
     plan.message = renderMessage(template, lead.owner_gender); // bản gửi đi, theo giới tính đã chọn cho lead
     const screens = plan.screens.length ? plan.screens : [{ slug: 'trang-chu', title: 'Trang chủ', kind: 'page', brief: '' }];
     await fs.rm(shotsDir(id), { recursive: true, force: true });
-    const brandSvg = await illustration(pool, plan.brand.illustration);
     const imgCtx = {
       industry: `${lead.name} (${lead.industry})`, // tên giúp MiMo duyệt ảnh đúng nghiệp vụ thật
       check: String(await setting(pool, 'outreach_image_check', 'true')) !== 'false',
@@ -193,7 +192,7 @@ export async function generateForLead(pool, businessId) {
           try {
             if (!res) res = await askHtml(withSkill(skill, promptOf(screen)), attempt ? `${RETRY_NOTE} Lỗi cụ thể: ${lastErr}.` : '');
             if (res.cut && attempt === 0) throw new Error('HTML bị cắt do quá dài');
-            html = await buildLlmPage(pool, { raw: res.html, plan, view: screen, lead, brandSvg, ctx: imgCtx });
+            html = await buildLlmPage(pool, { raw: res.html, plan, view: screen, lead, ctx: imgCtx });
           } catch (e) {
             if (attempt === 1) throw e;
             lastErr = String(e.message || e).slice(0, 160);
@@ -261,7 +260,7 @@ export async function regenerateMessage(pool, outreachId) {
   const msgs = messageOnlyPrompt(leadFacts(lead), sender, lead.name, { screens: o.site_plan?.screens || [], oldSiteUrl: o.site_plan?.old_site?.url || null });
   const r = await chat({ messages: msgs, maxTokens: 1500, temperature: 0.8, json: true });
   let template;
-  try { template = String(parseJson(r.content).message || '').trim(); } catch { template = ''; }
+  try { template = cleanTemplate(parseJson(r.content).message); } catch { template = ''; }
   if (!template) throw new Error(`LLM không trả về tin nhắn (finish_reason=${r.finishReason})`);
   const message = renderMessage(template, lead.owner_gender);
   // bỏ cảnh báo cũ về tin nhắn, thêm cảnh báo của bản mới
@@ -287,7 +286,7 @@ export async function buildStoredPage(pool, o, lead, page, raw) {
     industry: `${lead.name} (${lead.industry})`, check: true, minFit: 60,
     shopPhoto: await shopPhoto(pool, o.business_id).catch(() => null), sitePhotos: await sitePhotoUrls(pool, o.business_id),
   };
-  return buildLlmPage(pool, { raw, plan: o.site_plan, view: page, lead, brandSvg: await illustration(pool, o.site_plan?.brand?.illustration), ctx });
+  return buildLlmPage(pool, { raw, plan: o.site_plan, view: page, lead, ctx });
 }
 
 export async function loadStoredPage(pool, id, slug) {
