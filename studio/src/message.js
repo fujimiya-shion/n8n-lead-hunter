@@ -37,12 +37,12 @@ XƯNG HÔ: CHƯA biết người nhận là nam hay nữ → KHÔNG viết thẳ
   Không dùng token nào khác.
 
 KHUNG BẮT BUỘC — đúng 2 đoạn, cách nhau 1 dòng trống, tổng 320–480 ký tự (đếm cả token). DEMO ĐI TRƯỚC, GIỚI THIỆU BẢN THÂN ĐI SAU:
-1) Chào + demo, 1 câu: "Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho <TÊN DOANH NGHIỆP GỌN> (như ảnh kèm theo) — ưu tiên phần <1–2 tính năng CHÍNH có trong bộ demo, theo nhu cầu khách của họ> cho khách xem rõ trên điện thoại luôn."
+1) Chào + demo, 1 câu: "Em chào {chi} ạ, em có dựng thử giao diện website cho <TÊN DOANH NGHIỆP GỌN> (như ảnh kèm theo) — ưu tiên phần <1–2 tính năng CHÍNH có trong bộ demo, theo nhu cầu khách của họ> cho khách xem rõ trên điện thoại luôn."
    (Có WEBSITE HIỆN TẠI → "…em có dựng thử bản làm mới giao diện website cho <TÊN DOANH NGHIỆP GỌN> (như ảnh kèm theo) — …")
    <TÊN DOANH NGHIỆP GỌN> = tên người ta hay gọi, giữ loại hình + tên riêng, viết hoa kiểu thường (không VIẾT HOA TOÀN BỘ), BỎ địa chỉ, chi nhánh, số điện thoại, từ khoá SEO, phần sau dấu "-", "|", "(" (vd "PHÒNG KHÁM MẮT BS HUẾ BV175" → "Phòng khám mắt BS Huế"; "Nha khoa ABC - Niềng răng Quận 7 uy tín" → "Nha khoa ABC").
 2) Giới thiệu + lý do + câu hỏi, đúng 3 câu theo thứ tự:
    - Nguyên văn: "Em là <TÊN NGƯỜI GỬI>, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ."
-   - "Thấy <loại hình gọi gọn + "mình", vd phòng khám mình / trung tâm mình / xưởng mình / công ty mình> <1 điểm CÓ THẬT từ THÔNG TIN KHÁCH, khen nhẹ BẰNG LỜI, vd "trên Google được học viên khen nhiều quá" — chỉ khen về đánh giá khi điểm từ 4.5 và có từ 20 review; nếu không thì chọn điểm khác có thật (fanpage đông người theo dõi, đang chạy quảng cáo…)> mà <khoảng trống: chưa có web riêng / web hiện tại đang lỗi gì đó>, nên em làm thử bản này."
+   - "Thấy <loại hình gọi gọn + "mình", vd phòng khám mình / trung tâm mình / xưởng mình / công ty mình> <1 điểm CÓ THẬT từ THÔNG TIN KHÁCH, khen nhẹ BẰNG LỜI, vd "trên Google được học viên khen nhiều quá" — chỉ khen về đánh giá khi điểm từ 4.5 và có từ 20 review; nếu không thì chọn điểm khác có thật (fanpage đông người theo dõi, đang chạy quảng cáo…)> nên em làm thử bản này."
    - Nguyên văn (thay token): "{Chi} xem qua thử thấy hợp không nhé, cần chỉnh gì thêm cứ nhắn em sửa cho ạ!"
    Không thêm câu nào khác. KHÔNG nói mình ở đâu, làm ở công ty nào, chuyên ngành nào (không "ở SG", không "mảng web", không "làm IT", không "chuyên làm web cho mấy <ngành>").
 
@@ -50,9 +50,27 @@ CẤM: emoji; link/URL/tên miền/số điện thoại (dễ bị report lừa 
 CHỈ viết tiếng Việt có dấu, đúng chính tả (vd "hiện tại", không viết nhầm "hiện lại"): tuyệt đối không chèn chữ Hán/Trung, chữ Nhật, chữ Hàn, câu tiếng Anh hay từ tiếng Anh xen giữa câu (không "basic", "ok", "online", "form" → dùng "đơn giản", "ổn", "trực tuyến", "biểu mẫu đăng ký"; riêng "website", "web", "Google", "Zalo", "fanpage" thì được).
 
 VÍ DỤ (phòng khám, chưa có website):
-Em chào {chi} ạ, em có dựng thử vài màn hình giao diện website cho Nha khoa Minh Tâm (như ảnh kèm theo) — ưu tiên phần thông tin bác sĩ với đặt lịch khám cho khách xem rõ trên điện thoại luôn.
+Em chào {chi} ạ, em có dựng thử giao diện website cho Nha khoa Minh Tâm (như ảnh kèm theo) — ưu tiên phần thông tin bác sĩ với đặt lịch khám cho khách xem rõ trên điện thoại luôn.
 
-Em là Lợi, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ. Thấy phòng khám mình trên Google được nhiều bệnh nhân khen quá mà chưa có web riêng, nên em làm thử bản này. {Chi} xem qua thử thấy hợp không nhé, cần chỉnh gì thêm cứ nhắn em sửa cho ạ!`;
+Em là Lợi, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ. Thấy phòng khám mình trên Google được nhiều bệnh nhân khen quá, nên em làm thử bản này. {Chi} xem qua thử thấy hợp không nhé, cần chỉnh gì thêm cứ nhắn em sửa cho ạ!`;
+
+// Cố định nhóm theo doanh nghiệp, kể cả khi tạo lại demo.
+export const strategyFor = id => BigInt(id) % 2n === 0n ? 'demo' : 'short';
+
+export function demoLimit(status, full, intro) {
+  const cap = (value, fallback) => Math.max(1, Math.min(6, Math.floor(Number(value)) || fallback));
+  const max = cap(full, 4);
+  return status === 'interested' ? max : Math.min(max, cap(intro, 1));
+}
+
+export function messageRules(strategy) {
+  if (strategy !== 'short') return MESSAGE_RULES;
+  return MESSAGE_RULES.split('KHUNG BẮT BUỘC')[0] + `
+Viết 2–3 câu, 120–230 ký tự. Chào {chi}, giới thiệu tên và nhắc tên doanh nghiệp.
+Nêu đúng một việc khách của họ có thể làm trên giao diện mẫu kèm theo.
+Kết bằng một câu hỏi ngắn về cách họ đang xử lý việc đó. Không xin góp ý chỉnh giao diện.
+Không suy đoán họ chưa có web hay web lỗi. Không khen chung chung, không bịa, không link, số điện thoại hoặc giá. Chỉ viết tiếng Việt.`;
+}
 
 /** Kiểm tra tin nhắn theo khung chuẩn bằng luật đơn giản (chạy trên bản mẫu còn token) */
 export function messageIssues(template, leadName = '') {
@@ -82,12 +100,12 @@ export function messageIssues(template, leadName = '') {
 }
 
 /** Prompt viết lại RIÊNG tin nhắn cho bản demo đã có (không dựng lại demo) */
-export function messageOnlyPrompt(factsText, sender, leadName, { screens = [], oldSiteUrl = null } = {}) {
+export function messageOnlyPrompt(factsText, sender, leadName, { screens = [], oldSiteUrl = null, strategy = 'legacy' } = {}) {
   const demo = screens.length
     ? screens.map((s) => `- ${s.title}${s.brief ? `: ${s.brief}` : ''}`).join('\n')
     : '- Trang chủ';
   return [
-    { role: 'system', content: `Bạn là freelancer người Việt làm website, đang viết tin nhắn Zalo chào khách kèm ảnh bộ demo đã làm sẵn. Chỉ trả lời bằng 1 object JSON hợp lệ: {"message": "..."}.\n\n${MESSAGE_RULES}` },
-    { role: 'user', content: `THÔNG TIN KHÁCH:\n${factsText}\n\n${oldSiteUrl ? `WEBSITE HIỆN TẠI: ${oldSiteUrl} → bộ demo là bản LÀM MỚI giao diện website này.` : 'WEBSITE HIỆN TẠI: không có (demo thiết kế mới hoàn toàn).'}\n\nBỘ DEMO ĐÃ LÀM (các màn hình, dùng để nói đúng lợi ích):\n${demo}\n\nNGƯỜI GỬI: ${sender.name}. Tin nhắn gửi "${leadName}".` },
+    { role: 'system', content: `Bạn là freelancer người Việt làm website, đang viết tin nhắn Zalo chào khách kèm ảnh bộ demo đã làm sẵn. Chỉ trả lời bằng 1 object JSON hợp lệ: {"message": "..."}.\n\n${messageRules(strategy)}` },
+    { role: 'user', content: `THÔNG TIN KHÁCH:\n${factsText}\n\n${oldSiteUrl ? `WEBSITE HIỆN TẠI: ${oldSiteUrl} → bộ demo là bản LÀM MỚI giao diện website này.` : 'WEBSITE HIỆN TẠI: chưa xác minh, không khẳng định khách chưa có web.'}\n\nBỘ DEMO ĐÃ LÀM (các màn hình, dùng để nói đúng lợi ích):\n${demo}\n\nNGƯỜI GỬI: ${sender.name}. Tin nhắn gửi "${leadName}".` },
   ];
 }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chat, parseJson, MODEL, JUDGE_MODEL } from './llm.js';
 import { planMessages, htmlPrompt, withSkill, judgeMessages, CLICHES, leadFacts } from './prompts.js';
-import { renderMessage, messageIssues, messageOnlyPrompt, cleanTemplate } from './message.js';
+import { demoLimit, strategyFor, renderMessage, messageIssues, messageOnlyPrompt, cleanTemplate } from './message.js';
 import { normalizePlan } from './spec.js';
 import { shopPhoto } from './images.js';
 import { buildLlmPage } from './llmhtml.js';
@@ -78,7 +78,7 @@ function humanPenalty(message) {
   const emojis = (message.match(/\p{Extended_Pictographic}/gu) || []).length;
   if (emojis > 0) { p += 10; issues.push(`Tin nhắn có emoji (${emojis})`); }
   if (message.length > 540) { p += 10; issues.push(`Tin nhắn dài (${message.length} ký tự)`); } // khung chuẩn 2 đoạn ~400–500 ký tự
-  if (message.length < 150) { p += 10; issues.push('Tin nhắn quá ngắn'); }
+  if (message.length < 100) { p += 10; issues.push('Tin nhắn quá ngắn'); }
   // MiMo thỉnh thoảng lọt chữ Hán/Nhật/Hàn vào tiếng Việt
   const cjk = message.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]+/g);
   if (cjk) { p += 25; issues.push(`Tin nhắn lọt chữ nước ngoài: "${cjk.join(' ')}" — sửa trước khi gửi`); }
@@ -121,8 +121,8 @@ export async function generateForLead(pool, businessId) {
     `UPDATE outreach SET status = 'skipped', updated_at = now(), error = 'thay bằng bản tạo lại'
      WHERE business_id = $1 AND status IN ('generating','draft','approved')`, [businessId]);
   const id = (await pool.query(
-    `INSERT INTO outreach (business_id, status, model, template) VALUES ($1, 'generating', $2, 'llm-v2') RETURNING id`,
-    [businessId, MODEL])).rows[0].id;
+    `INSERT INTO outreach (business_id, status, model, template, strategy) VALUES ($1, 'generating', $2, 'llm-v2', $3) RETURNING id`,
+    [businessId, MODEL, strategyFor(businessId)])).rows[0].id;
 
   let tokensIn = 0, tokensOut = 0, tokensCached = 0;
   const track = (r) => { tokensIn += r.tokensIn || 0; tokensOut += r.tokensOut || 0; tokensCached += r.tokensCached || 0; return r; };
@@ -139,7 +139,8 @@ export async function generateForLead(pool, businessId) {
   try {
     const lead = await loadLead(pool, businessId);
     const sender = { name: await setting(pool, 'outreach_sender_name', 'em'), intro: await setting(pool, 'outreach_sender_intro', 'em làm website') };
-    const maxScreens = Math.max(1, Math.min(6, Number(await setting(pool, 'outreach_max_pages', 4)) || 4));
+    const maxScreens = demoLimit(lead.status, await setting(pool, 'outreach_max_pages', 4),
+      await setting(pool, 'outreach_intro_pages', 1));
     const concurrency = Math.max(1, Math.min(8, Number(await setting(pool, 'outreach_llm_concurrency', 4)) || 4));
     const skill = await fs.readFile(SKILL_FILE, 'utf8');
     const recent = await recentDesigns(pool).catch(() => ({ brand: '', layout: '' }));
@@ -252,12 +253,12 @@ export async function generateForLead(pool, businessId) {
  * Ghi đè cả bản đã sửa tay. Điểm "tự nhiên" giữ nguyên; cảnh báo về tin nhắn được kiểm lại.
  */
 export async function regenerateMessage(pool, outreachId) {
-  const o = (await pool.query(`SELECT id, business_id, status, site_plan, judge_issues FROM outreach WHERE id = $1`, [outreachId])).rows[0];
+  const o = (await pool.query(`SELECT id, business_id, strategy, status, site_plan, judge_issues FROM outreach WHERE id = $1`, [outreachId])).rows[0];
   if (!o) throw Object.assign(new Error('Không có bản demo này'), { status: 404 });
   if (!['draft', 'approved'].includes(o.status)) throw Object.assign(new Error('Chỉ viết lại tin nhắn cho bản chưa gửi'), { status: 400 });
   const lead = await loadLead(pool, o.business_id);
   const sender = { name: await setting(pool, 'outreach_sender_name', 'em') };
-  const msgs = messageOnlyPrompt(leadFacts(lead), sender, lead.name, { screens: o.site_plan?.screens || [], oldSiteUrl: o.site_plan?.old_site?.url || null });
+  const msgs = messageOnlyPrompt(leadFacts(lead), sender, lead.name, { strategy: o.strategy, screens: o.site_plan?.screens || [], oldSiteUrl: o.site_plan?.old_site?.url || null });
   const r = await chat({ messages: msgs, maxTokens: 1500, temperature: 0.8, json: true });
   let template;
   try { template = cleanTemplate(parseJson(r.content).message); } catch { template = ''; }

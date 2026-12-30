@@ -1,7 +1,7 @@
 import { FONTS } from './brand.js';
 import { DIRECTIONS, directionText } from './directions.js';
 import { VISUAL_STYLES, visualText } from './visualstyles.js';
-import { MESSAGE_RULES } from './message.js';
+import { MESSAGE_RULES, messageRules, strategyFor } from './message.js';
 
 export function leadFacts(lead) {
   const lines = [
@@ -13,9 +13,9 @@ export function leadFacts(lead) {
     lead.emails ? `Email: ${lead.emails}` : null,
     lead.rating ? `Đánh giá: ${lead.rating}★ với ${lead.review_count} lượt review` : `Số review: ${lead.review_count}`,
     `Hiện trạng website: ${lead.website_label}${lead.website_url ? ` (${lead.website_url})` : ''}`,
-    lead.web_reachable === false ? 'LỖI NGHIÊM TRỌNG: Website hiện không truy cập được (sập/hết hạn)' : null,
+    lead.web_reachable === false ? 'Lần kiểm tra tự động không truy cập được, không kết luận web sập hay hết hạn' : null,
     lead.has_ssl === false ? 'LỖI BẢO MẬT: Website chưa có SSL (http, Chrome/Safari cảnh báo "Không an toàn")' : null,
-    lead.is_mobile_friendly === false ? 'LỖI HIỂN THỊ: Website vỡ khung/chữ nhỏ trên điện thoại' : null,
+    lead.is_mobile_friendly === false ? 'Không thấy thẻ viewport, cần kiểm tra thủ công trước khi kết luận' : null,
     lead.copyright_year && lead.copyright_year < 2021 ? `HỆ THỐNG CŨ: Website ghi copyright năm ${lead.copyright_year}` : null,
     lead.cms ? `Nền tảng web hiện tại: ${lead.cms}` : null,
     lead.fb_followers ? `Fanpage: ${lead.fb_followers} người theo dõi${lead.fb_running_ads ? ' (ĐANG CHẠY QUẢNG CÁO FACEBOOK)' : ''}` : null,
@@ -83,13 +83,13 @@ Trả về JSON đúng khung:
  * oldSite: bản phân tích website cũ (nếu web còn sống) → bộ demo là bản "làm mới" web cũ.
  */
 export function planMessages(lead, sender, maxScreens, recent = '', { oldSite = null } = {}) {
-  const system = planSystems[Math.floor(Math.random() * PLAN_VARIANTS)];
+  const system = planSystems[Math.floor(Math.random() * PLAN_VARIANTS)].replace(MESSAGE_RULES, () => messageRules(strategyFor(lead.id)));
   const user = `THÔNG TIN KHÁCH:
 ${leadFacts(lead)}
 ${oldSite ? `
 WEBSITE HIỆN TẠI CỦA KHÁCH — bộ demo là bản LÀM MỚI website này (đã phân tích từ HTML thật):
 ${oldSite.brief}
-` : '\nWEBSITE HIỆN TẠI: không có (thiết kế mới hoàn toàn).\n'}${oldSite?.colors?.length ? `
+` : '\nWEBSITE HIỆN TẠI: chưa xác minh, không khẳng định khách chưa có web.\n'}${oldSite?.colors?.length ? `
 MÀU WEBSITE CŨ: ${oldSite.colors.join(', ')}${oldSite.primary ? ` (màu thương hiệu chính: ${oldSite.primary})` : ''}.
 → BẮT BUỘC giữ đúng bộ màu này (primary = màu thương hiệu chính của web cũ; accent/secondary lấy từ các màu còn lại nếu hợp) để khách nhận ra thương hiệu của mình; chỉ chỉnh độ đậm/nhạt khi cần cho dễ đọc. Style chọn sao cho hợp với bộ màu và nghiệp vụ.
 ` : ''}
@@ -157,7 +157,7 @@ export function judgeMessages(lead, message, demoSummary, { oldSite = null } = {
   const user = `Một kỹ sư web sắp tự tay gửi tin nhắn Zalo kèm ảnh demo website cho chủ doanh nghiệp sau:
 ${leadFacts(lead)}
 
-TIN NHẮN (khung 2 đoạn ngắn, câu chào + giới thiệu cố định là CỐ Ý; cách gọi "bên mình" là do chưa biết giới tính người nhận, cũng là cố ý):
+TIN NHẮN (có thể là bản ngắn hoặc 2 đoạn; cách gọi "bên mình" là do chưa biết giới tính người nhận, cũng là cố ý):
 """${message}"""
 
 ${oldSite ? `Bộ demo là bản LÀM MỚI website hiện tại của khách. Nội dung thật lấy từ web cũ (được dùng, KHÔNG tính là bịa):\n${oldSite.brief}\n\n` : ''}TÓM TẮT BỘ DEMO (nhiều trang):

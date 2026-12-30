@@ -643,10 +643,10 @@ function SendPage() {
             html`<${A.Button} icon=${html`<${I.CopyOutlined} />`} onClick=${() => copy('phone', () => copyText(r.phone), 'SĐT')}>Copy<//>`)}
           ${r.has_template && html`<${A.Flex} gap=${8} align="center"><${Text} type="secondary" style=${{ fontSize: 12 }}>Xưng hô:</${Text}>
             <${GenderSwitch} r=${r} edited=${r.message !== r.message_original} onChanged=${() => reload(true)} /><//>`}
-          ${step('msg', 2, 'Copy tin nhắn', 'Dán vào khung chat (chưa bấm gửi)',
+          ${step('msg', 2, 'Copy tin nhắn · ' + STRATEGY[r.strategy], 'Dán vào khung chat (chưa bấm gửi)',
             html`<${A.Button} icon=${html`<${I.CopyOutlined} />`} onClick=${() => copy('msg', () => copyText(r.message), 'tin nhắn')}>Copy<//>`)}
           <${A.Card} size="small" style=${{ background: '#fafafa' }}><${Paragraph} style=${{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 13 }}>${r.message}</${Paragraph}><//>
-          ${step('imgs', 3, 'Copy từng ảnh demo', 'Bấm vào ảnh để copy → dán vào khung chat, lần lượt từng ảnh, rồi tự bấm gửi', null)}
+          ${step('imgs', 3, 'Chọn ảnh demo', 'Gợi ý gửi một ảnh nổi bật trước. Giữ các ảnh còn lại để tư vấn.', null)}
           <${A.Row} gutter=${[12, 12]}>
             ${shots.map((x) => html`<${A.Col} key=${x.file} xs=${12} sm=${8} md=${Math.max(4, Math.floor(24 / Math.max(shots.length, 1)))}>
               <div onClick=${() => copy('img:' + x.file, () => copyImage(shotUrl(r, x.file)), 'ảnh')} style=${{ cursor: 'pointer' }}>
@@ -678,13 +678,80 @@ const LEAD_STATUS = [
   { value: 'new', label: 'Mới', color: 'default' },
 ];
 const endOfToday = () => dayjs().endOf('day');
-const isDue = (r) => r.next_call_at && dayjs(r.next_call_at).isBefore(endOfToday()) && ['contacted', 'interested'].includes(r.lead_status);
+const isDue = (r) => !r.declined && r.next_call_at && dayjs(r.next_call_at).isBefore(endOfToday()) && ['contacted', 'interested'].includes(r.lead_status);
+
+const EVENT_LABELS = {
+  reply: 'Đã phản hồi', seen: 'Đã xem', decision_maker: 'Đúng người quyết định',
+  interested: 'Quan tâm', price: 'Hỏi giá', quoted: 'Đã báo giá',
+  followup: 'Đã liên hệ lại', declined: 'Từ chối · ngừng liên hệ',
+};
+const STRATEGY = { legacy: 'Tin cũ', short: 'B · Hỏi ngắn', demo: 'A · Demo' };
+
+function SalesDialog({ row, close, saved }) {
+  const { message } = A.App.useApp();
+  const [history, setHistory] = useState([]);
+  const [kind, setKind] = useState(row.priority === 5 ? 'quoted' : 'reply');
+  const [detail, setDetail] = useState('');
+  const [amount, setAmount] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const url = '/api/leads/' + row.business_id + '/events';
+  useEffect(() => { api(url).then(setHistory).catch(e => message.error(e.message)); }, [url]);
+  const quote = kind === 'quoted';
+  const valid = quote ? Number.isSafeInteger(amount) && amount > 0 && detail.trim() :
+    kind !== 'declined' || detail.trim();
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api(url, { method: 'POST', body: { kind, detail, ...(quote ? { amount } : {}) } });
+      message.success('Đã lưu tương tác');
+      saved();
+    } catch (e) { message.error(e.message); } finally { setBusy(false); }
+  };
+  return html`<${A.Modal} open title=${row.name} onCancel=${close} footer=${null}>
+    ${row.priority > 0 && html`<${A.Space} direction="vertical" style=${{ width: '100%' }}>
+      <${A.Select} style=${{ width: '100%' }} value=${kind} options=${Object.entries(EVENT_LABELS).map(([value,label]) => ({value,label}))}
+        onChange=${v => { setKind(v); setDetail(''); setAmount(null); }} />
+      ${quote && html`<${A.InputNumber} min=${1} precision=${0} placeholder="Giá trọn gói (VND)" style=${{ width: '100%' }} value=${amount} onChange=${setAmount} />`}
+      <${A.Input.TextArea} rows=${3} maxLength=${2000} value=${detail} onChange=${e => setDetail(e.target.value)}
+        placeholder=${quote ? 'Phạm vi, thời gian bàn giao và chi phí phát sinh nếu có' : kind === 'declined' ? 'Lý do từ chối' : 'Nội dung trao đổi (tuỳ chọn)'} />
+      ${quote && valid && html`<${Paragraph} copyable>Em gửi báo giá website cho ${row.name}. Gói ${fmt(amount)} đồng gồm ${detail.trim()}. Anh chị muốn em làm rõ thêm phần nào ạ?</${Paragraph}>`}
+      ${['price','quoted','interested'].includes(kind) && html`<${Text} type="secondary">Nếu chưa có lịch hẹn sắp tới, nhắc sau ${kind === 'price' ? 1 : 3} ngày. Bạn tự gửi tin.</${Text}>`}
+      <${A.Button} type="primary" danger=${kind === 'declined'} loading=${busy} disabled=${!valid} onClick=${save}>
+        ${quote ? 'Tôi đã gửi báo giá' : kind === 'declined' ? 'Lưu và ngừng liên hệ' : 'Lưu tương tác'}<//>
+    <//>`}
+    <${A.Divider}>Lịch sử<//>
+    ${history.map((e,i) => html`<p key=${i}><b>${EVENT_LABELS[e.kind]}</b> · ${ago(e.created_at)}
+      ${e.amount && ' · ' + fmt(e.amount) + ' đ'}<br/>${e.detail}</p>`)}
+  <//>`;
+}
+
+function SalesReport({ rows }) {
+  const groups = new Map();
+  for (const r of rows) {
+    const key = JSON.stringify([r.industry, r.strategy]);
+    if (!groups.has(key)) groups.set(key, { key, industry:r.industry, strategy:STRATEGY[r.strategy], sent:0, replies:0, price:0, quotes:0, won:0 });
+    const g = groups.get(key);
+    g.sent++;
+    if (r.replied) g.replies++;
+    if (r.asked_price) g.price++;
+    if (r.quoted) g.quotes++;
+    if (r.lead_status === 'won') g.won++;
+  }
+  const columns = [['Ngành','industry'],['Tin đầu','strategy'],['Đã gửi','sent'],['Phản hồi','replies'],
+    ['Hỏi giá','price'],['Báo giá','quotes'],['Chốt','won']].map(([title,dataIndex]) => ({title,dataIndex}));
+  columns.splice(4,0,{ title:'Tỷ lệ phản hồi', render:(_,g) => (100*g.replies/g.sent).toFixed(1)+'%' });
+  return html`<details><summary style=${{ cursor:'pointer' }}>Hiệu quả theo ngành và mẫu tin đầu tiên</summary>
+    <${Text} type="secondary">Mỗi doanh nghiệp tính một lần. Chỉ tính phản hồi được ghi nhận, kể cả từ chối.</${Text}>
+    <${A.Table} size="small" columns=${columns} dataSource=${[...groups.values()]} scroll=${{ x:800 }} />
+  </details>`;
+}
 
 function SentPage() {
   const { version, openDemo, refreshStatus } = useStudio();
   const { message } = A.App.useApp();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selected, select] = useState(null);
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const load = useCallback(async (silent) => {
@@ -696,14 +763,16 @@ function SentPage() {
 
   const update = async (r, patch, okMsg) => {
     setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, ...patch, ...(patch.status ? { lead_status: patch.status } : {}) } : x)));
-    try { await api(`/api/leads/${r.business_id}`, { method: 'PATCH', body: patch }); if (okMsg) message.success(okMsg); refreshStatus(); }
+    try { await api(`/api/leads/${r.business_id}`, { method: 'PATCH', body: patch }); if (okMsg) message.success(okMsg); refreshStatus(); if (patch.status) load(true); }
     catch (e) { message.error(e.message); load(true); }
   };
   const count = (f) => rows.filter(f).length;
   const FILTERS = [
     { value: 'all', label: `Tất cả (${rows.length})`, f: () => true },
     { value: 'due', label: `Cần gọi lại hôm nay (${count(isDue)})`, f: isDue },
-    { value: 'contacted', label: `Chưa phản hồi (${count((r) => r.lead_status === 'contacted')})`, f: (r) => r.lead_status === 'contacted' },
+    { value: 'price', label: `Chờ báo giá (${count(r => r.priority === 5)})`, f: r => r.priority === 5 },
+    { value: 'quoted', label: `Đã báo giá (${count(r => r.priority === 4)})`, f: r => r.priority === 4 },
+    { value: 'contacted', label: `Chưa ghi nhận phản hồi (${count((r) => r.lead_status === 'contacted' && !r.replied)})`, f: (r) => r.lead_status === 'contacted' && !r.replied },
     { value: 'interested', label: `Quan tâm (${count((r) => r.lead_status === 'interested')})`, f: (r) => r.lead_status === 'interested' },
     { value: 'won', label: `Chốt (${count((r) => r.lead_status === 'won')})`, f: (r) => r.lead_status === 'won' },
     { value: 'lost', label: `Thất bại / bỏ (${count((r) => ['lost', 'skip'].includes(r.lead_status))})`, f: (r) => ['lost', 'skip'].includes(r.lead_status) },
@@ -723,16 +792,21 @@ function SentPage() {
           ${r.maps_url && html`<${A.Tooltip} title="Google Maps"><a href=${r.maps_url} target="_blank"><${I.EnvironmentOutlined} /></a><//>`}
         <//>
       </div>` },
-    { title: 'Đã gửi', dataIndex: 'sent_at', key: 'sent', width: 130, sorter: (a, b) => Date.parse(a.sent_at || 0) - Date.parse(b.sent_at || 0), defaultSortOrder: 'descend',
+    { title: 'Chăm sóc', key: 'sales', width: 175, render: (_, r) => html`<div>
+        <${A.Button} type=${r.priority >= 4 ? 'primary' : 'default'} size="small" onClick=${() => select(r)}>
+          ${['Lịch sử','Ghi phản hồi','Đã phản hồi','Quan tâm','Đã báo giá','Chờ báo giá'][r.priority]}<//>
+        <div><${Text} type="secondary">${STRATEGY[r.strategy]}${r.decision_maker ? ' · Người quyết định' : ''}</${Text}></div>
+      </div>` },
+    { title: 'Đã gửi', dataIndex: 'sent_at', key: 'sent', width: 130, sorter: (a, b) => Date.parse(a.sent_at || 0) - Date.parse(b.sent_at || 0),
       render: (v) => html`<${A.Tooltip} title=${ago(v)}><span>${v ? dayjs(v).format('DD/MM HH:mm') : '—'}<div><${Text} type="secondary" style=${{ fontSize: 12 }}>${v ? `${Math.max(0, dayjs().diff(dayjs(v), 'day'))} ngày trước` : ''}</${Text}></div></span><//>` },
     { title: 'Tin nhắn', dataIndex: 'message', key: 'msg', width: 90, render: (v) => html`<${A.Popover} title="Tin nhắn đã gửi" content=${html`<div style=${{ maxWidth: 380, whiteSpace: 'pre-wrap', fontSize: 13 }}>${v}</div>`}>
         <${A.Button} size="small" icon=${html`<${I.MessageOutlined} />`}>Xem<//><//>` },
-    { title: 'Trạng thái', key: 'status', width: 160, render: (_, r) => html`<${A.Select} size="small" style=${{ width: 140 }} value=${r.lead_status}
+    { title: 'Trạng thái', key: 'status', width: 160, render: (_, r) => html`<${A.Select} size="small" style=${{ width: 140 }} disabled=${r.declined} value=${r.lead_status}
         options=${LEAD_STATUS.map((s) => ({ value: s.value, label: html`<${A.Badge} color=${s.color === 'default' ? '#bfbfbf' : s.color} text=${s.label} />` }))}
         onChange=${(v) => update(r, { status: v }, `Đã chuyển sang "${LEAD_STATUS.find((s) => s.value === v).label}"`)} />` },
     { title: 'Hẹn gọi lại', key: 'call', width: 210, sorter: (a, b) => Date.parse(a.next_call_at || '9999') - Date.parse(b.next_call_at || '9999'),
       render: (_, r) => html`<${A.Space} size=${4}>
-        <${A.DatePicker} size="small" showTime=${{ format: 'HH:mm', minuteStep: 15 }} format="DD/MM HH:mm" placeholder="Chọn ngày giờ"
+        <${A.DatePicker} size="small" disabled=${!r.priority} showTime=${{ format: 'HH:mm', minuteStep: 15 }} format="DD/MM HH:mm" placeholder="Chọn ngày giờ"
           status=${isDue(r) ? 'error' : undefined} style=${{ width: 150 }} value=${r.next_call_at ? dayjs(r.next_call_at) : null}
           presets=${[{ label: 'Chiều nay 15:00', value: dayjs().hour(15).minute(0) }, { label: 'Sáng mai 9:00', value: dayjs().add(1, 'day').hour(9).minute(0) },
             { label: '3 ngày nữa', value: dayjs().add(3, 'day').hour(9).minute(0) }, { label: '1 tuần nữa', value: dayjs().add(7, 'day').hour(9).minute(0) }]}
@@ -745,16 +819,18 @@ function SentPage() {
   ];
 
   return html`<${A.Space} direction="vertical" size=${16} style=${{ width: '100%' }}>
+    ${selected && html`<${SalesDialog} row=${selected} close=${() => select(null)} saved=${() => { select(null); load(true); refreshStatus(); }} />`}
     <${A.Row} gutter=${16}>
-      ${[['Đã gửi', rows.length, null], ['Cần gọi lại hôm nay', count(isDue), count(isDue) ? '#ff4d4f' : null], ['Quan tâm', interested, '#faad14'],
+      ${[['Đã gửi', rows.length, null], ['Đã phản hồi', count(r => r.replied), null], ['Cần gọi lại hôm nay', count(isDue), count(isDue) ? '#ff4d4f' : null], ['Quan tâm', interested, '#faad14'],
         ['Chốt', won, '#52c41a'], ['Tỉ lệ chốt', rows.length ? `${Math.round((won / rows.length) * 100)}%` : '—', null]].map(([t, v, c]) => html`<${A.Col} key=${t} xs=${12} md=${8} xl=${4}>
         <${A.Card} size="small"><${A.Statistic} title=${t} value=${v} valueStyle=${c ? { color: c } : undefined} /><//>
       <//>`)}
     <//>
+    <${SalesReport} rows=${rows} />
     <${A.Card} size="small" styles=${{ body: { padding: 0 } }}
-      title=${html`<${A.Segmented} value=${filter} onChange=${setFilter} options=${FILTERS.map(({ value, label }) => ({ value, label }))} />`}
+      title=${html`<${A.Select} style=${{ width:260 }} value=${filter} onChange=${setFilter} options=${FILTERS.map(({ value, label }) => ({ value, label }))} />`}
       extra=${html`<${A.Input} prefix=${html`<${I.SearchOutlined} />`} placeholder="Tìm tên, SĐT, ghi chú…" allowClear style=${{ width: 240 }} value=${q} onChange=${(e) => setQ(e.target.value)} />`}>
-      <${A.Table} rowKey=${(r) => String(r.id)} size="middle" loading=${loading} columns=${columns} dataSource=${shown} scroll=${{ x: 1100 }}
+      <${A.Table} rowKey=${(r) => String(r.id)} size="middle" loading=${loading} columns=${columns} dataSource=${shown} scroll=${{ x: 1400 }}
         rowClassName=${(r) => (isDue(r) ? 'row-due' : '')}
         pagination=${{ pageSize: 30, hideOnSinglePage: true, showTotal: (n) => `${n} lead` }}
         locale=${{ emptyText: html`<${A.Empty} description=${filter === 'all' ? 'Chưa gửi cho khách nào. Duyệt demo rồi dùng trang Gửi tin, bấm "Tôi đã gửi" để lead hiện ở đây.' : 'Không có lead nào'} />` }} />
@@ -975,6 +1051,7 @@ const SETTINGS_META = {
   outreach_parallel_leads: { group: 'Tạo demo', label: 'Số lead tạo song song cùng lúc', type: 'num', min: 1, max: 10 },
   outreach_per_run: { group: 'Tạo demo', label: 'Số lead mỗi lượt tự động', type: 'num', min: 1, max: 50 },
   outreach_min_lead_score: { group: 'Tạo demo', label: 'Điểm lead tối thiểu (lượt tự động)', type: 'num', min: 0, max: 100 },
+  outreach_intro_pages: { group: 'Tạo demo', label: 'Số màn hình tối đa trước khi khách quan tâm', type: 'num', min: 1, max: 6 },
   outreach_max_pages: { group: 'Tạo demo', label: 'Số màn hình tối đa mỗi demo', type: 'num', min: 1, max: 6 },
   outreach_old_site: { group: 'Tạo demo', label: 'Làm mới từ website cũ (nếu web còn sống)', type: 'bool' },
   outreach_llm_concurrency: { group: 'Tạo demo', label: 'Số màn hình gọi LLM song song (trong 1 lead)', type: 'num', min: 1, max: 8 },
