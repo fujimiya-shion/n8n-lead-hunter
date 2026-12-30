@@ -1,5 +1,6 @@
 // Studio: API + phục vụ trang demo/ảnh + trang duyệt.
 // KHÔNG có chức năng gửi tin. Bạn tự copy nội dung và tự gửi.
+import { registerSales } from './sales.js';
 import Fastify from 'fastify';
 import pg from 'pg';
 import fs from 'node:fs/promises';
@@ -15,6 +16,8 @@ const PORT = Number(process.env.PORT || 8082);
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 15 });
 const app = Fastify({ logger: { level: 'info' }, bodyLimit: 1024 * 1024 });
+
+registerSales(app, pool);
 
 // ---------- hàng đợi tạo demo (lưu trong bảng generate_queue, chạy lần lượt từng lead) ----------
 // Bạn chọn lead trên trang quản trị → thêm vào hàng đợi. Thêm được khi đang chạy; lead chưa chạy thì huỷ được.
@@ -110,8 +113,8 @@ app.get('/api/status', async () => {
        count(*) FILTER (WHERE status = 'skipped')    AS skipped,
        count(*) FILTER (WHERE status IN ('draft','approved') AND confidence >= $1) AS ready,
        count(*) FILTER (WHERE status = 'sent' AND sent_at > now() - interval '7 days') AS sent_7d,
-       (SELECT count(*) FROM outreach o2 JOIN businesses b ON b.id = o2.business_id
-         WHERE o2.status = 'sent' AND b.next_call_at < date_trunc('day', now()) + interval '1 day'
+       (SELECT count(*) FROM sales_pipeline sp JOIN businesses b ON b.id = sp.business_id
+         WHERE sp.priority > 0 AND b.next_call_at < ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
            AND b.status IN ('contacted', 'interested')) AS followups_due,
        coalesce(sum(tokens_in), 0) AS tokens_in, coalesce(sum(tokens_out), 0) AS tokens_out, coalesce(sum(tokens_cached), 0) AS tokens_cached
      FROM outreach`, [threshold])).rows[0];
@@ -198,11 +201,11 @@ app.get('/api/leads/facets', async () => {
 
 // ---------- đã gửi: theo dõi khách sau khi nhắn (trạng thái lead, hẹn gọi lại, ghi chú) ----------
 app.get('/api/sent', async () => (await pool.query(
-  `SELECT o.id, o.business_id, o.message, o.confidence, o.sent_at, o.shots, left(md5(coalesce(o.shots::text, '')), 10) AS shots_v,
+  `SELECT sp.*, o.id, o.message, o.confidence, o.sent_at, o.shots, left(md5(coalesce(o.shots::text, '')), 10) AS shots_v,
           o.site_plan->'brand' AS brand, b.name, b.phone, b.status::text AS lead_status, status_label(b.status::text) AS lead_status_label,
           b.note, b.next_call_at, b.contacted_at, l.industry, l.area, l.website_label, l.rating, l.review_count, l.maps_url, l.facebook_url
-   FROM outreach o JOIN businesses b ON b.id = o.business_id JOIN a_leads l ON l.id = o.business_id
-   WHERE o.status = 'sent' ORDER BY o.sent_at DESC NULLS LAST, o.id DESC LIMIT 1000`)).rows);
+   FROM sales_pipeline sp JOIN outreach o ON o.id=sp.latest_id JOIN businesses b ON b.id=o.business_id JOIN a_leads l ON l.id=o.business_id
+   ORDER BY sp.priority DESC,b.next_call_at NULLS LAST,o.sent_at DESC NULLS LAST`)).rows);
 
 // Cập nhật lead: trạng thái / ghi chú / hẹn gọi lại (null = bỏ hẹn)
 const LEAD_STATUSES = ['new', 'to_contact', 'contacted', 'interested', 'won', 'lost', 'skip'];
@@ -236,7 +239,7 @@ app.put('/api/settings/:key', async (req, reply) => {
   return r.rowCount ? { ok: true } : reply.code(404).send({ error: 'Không có khoá này' });
 });
 
-const OUTREACH_SQL = `SELECT o.id, o.business_id, o.status, o.message, o.message_original, o.message_template IS NOT NULL AS has_template, bz.owner_gender, o.demo_title, o.confidence,
+const OUTREACH_SQL = `SELECT o.id, o.business_id, o.strategy, o.status, o.message, o.message_original, o.message_template IS NOT NULL AS has_template, bz.owner_gender, o.demo_title, o.confidence,
             o.lead_score, o.human_score, o.fit_score, o.judge_issues, o.error, o.created_at, o.sent_at, o.tokens_in, o.tokens_out, o.tokens_cached,
             o.shots, left(md5(coalesce(o.shots::text, '')), 10) AS shots_v, o.site_plan->'old_site'->>'url' AS old_site_url,
             o.site_plan->'brand' AS brand,
@@ -247,7 +250,7 @@ const OUTREACH_SQL = `SELECT o.id, o.business_id, o.status, o.message, o.message
 
 app.get('/api/outreach', async (req) => {
   const statuses = String(req.query.status || 'draft,approved,generating,failed').split(',');
-  return (await pool.query(`${OUTREACH_SQL} WHERE o.status = ANY($1) ORDER BY o.created_at DESC, o.id DESC LIMIT 500`, [statuses])).rows;
+  return (await pool.query(`${OUTREACH_SQL} WHERE o.status = ANY($1) AND (o.status <> 'approved' OR (bz.status NOT IN ('skip','lost','won') AND NOT EXISTS (SELECT 1 FROM sales_events se WHERE se.business_id=bz.id AND se.kind='declined'))) ORDER BY o.created_at DESC, o.id DESC LIMIT 500`, [statuses])).rows;
 });
 
 app.get('/api/outreach/:id', async (req, reply) => {
@@ -323,7 +326,10 @@ async function setStatus(ids, status) {
       `UPDATE outreach SET status = $2, updated_at = now(),
          approved_at = CASE WHEN $2 = 'approved' THEN now() ELSE approved_at END,
          sent_at     = CASE WHEN $2 = 'sent' THEN now() ELSE sent_at END
-       WHERE id = ANY($1) AND status IN ('draft','approved') RETURNING business_id`,
+       WHERE id = ANY($1) AND status IN ('draft','approved')
+         AND ($2 NOT IN ('sent','approved') OR EXISTS (SELECT 1 FROM businesses b WHERE b.id=outreach.business_id AND b.status NOT IN ('skip','lost','won')
+           AND NOT EXISTS (SELECT 1 FROM sales_events se WHERE se.business_id=b.id AND se.kind='declined')))
+       RETURNING business_id`,
       [ids, status],
     );
     // Bạn đã tự gửi → lead chuyển sang "đã liên hệ" (trigger tự ghi contacted_at)
@@ -334,7 +340,7 @@ async function setStatus(ids, status) {
       );
     }
     await client.query('COMMIT');
-    return { updated: r.rowCount };
+    return r.rowCount ? { updated: r.rowCount } : { error: 'Lead đã đóng hoặc bản nháp đã đổi trạng thái' };
   } catch (e) {
     await client.query('ROLLBACK'); throw e;
   } finally {

@@ -237,3 +237,19 @@ FROM crawl_jobs GROUP BY 1, 2 ORDER BY 1 DESC;
 - Apify ($5/tháng free) để dành cho Facebook. Token đặt ở `APIFY_TOKEN` trong `.env`.
 - Lỗi crawl được ghi ở `crawl_jobs.error`. Job `failed` sẽ được tự chạy lại ở lần sau.
 - Chỉ lưu liên hệ doanh nghiệp tự công khai. Ai từ chối thì đặt status `skip` và không liên hệ lại.
+
+## Theo dõi chuyển đổi trong Lead Studio
+
+**Nâng cấp DB hiện có** (đã áp dụng đến 16). Sao lưu DB rồi chạy từ thư mục gốc. DB mới tự chạy migration qua Docker. Không xoá volume.
+
+```sh
+docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/17-sales.sql
+docker compose up -d --build studio
+```
+
+1. Trong **Đã gửi → Chăm sóc**, ghi từng tương tác (xem, phản hồi, người quyết định, quan tâm, hỏi giá). Dữ liệu nhập tay, không đọc Zalo. Khách cũ cần nhập bổ sung, thời gian lịch sử là lúc nhập. Đánh dấu từ chối yêu cầu lý do, chuyển sang skip, xóa hẹn và chặn gửi lại trong Studio. Dùng lost cho cơ hội thất bại chưa có yêu cầu ngừng liên hệ.
+2. **Chờ báo giá** đứng đầu, tiếp theo là đã báo giá, quan tâm, phản hồi rồi mới tới lead chưa ghi nhận phản hồi. Điểm crawl giữ nguyên. Nhập số tiền VND và phạm vi, sao chép báo giá rồi tự gửi. Chỉ xác nhận khi đã gửi. Hỏi giá tạo nhắc sau 1 ngày, quan tâm hoặc báo giá sau 3 ngày khi chưa có lịch tương lai. Chỉnh hoặc bỏ hẹn ngay trên bảng. Ghi nhận liên hệ lại xoá hẹn đã quá hạn. Hệ thống không tự gửi.
+3. Xem báo cáo theo ngành và mẫu tin đầu của mỗi doanh nghiệp. Bảng hiển thị demo mới nhất. Các bản tạo trước migration thuộc nhóm tin cũ. Bản mới chia A (giới thiệu demo) và B (hỏi ngắn) theo ID chẵn/lẻ, giữ nhóm khi tạo lại. Đây là nhóm theo mẫu gốc, kể cả khi sửa tay. Chỉ sự kiện phản hồi, quan tâm, hỏi giá, từ chối được tính vào tỷ lệ phản hồi. Hỏi giá và báo giá là hai mốc riêng. Trạng thái Chốt cập nhật thủ công. So sánh trong cùng ngành và thời gian theo dõi tương đương, tránh kết luận từ mẫu nhỏ.
+4. Demo ban đầu tối đa 1 màn hình. Khi lead chuyển sang quan tâm, chọn tạo lại để dùng giới hạn đầy đủ. Chỉnh cả hai giới hạn trong Cài đặt → Tạo demo. Đặt bằng nhau để giữ cách tạo cũ.
+
+Kiểm thử sau khi cài dependency trong studio: `node --test studio/test/*.js` từ thư mục gốc và chạy `studio/test/sales.sql` bằng psql với ON_ERROR_STOP=1 trên DB thử nghiệm. Test SQL dùng transaction và rollback.
