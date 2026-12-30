@@ -55,7 +55,15 @@ Em chào {chi} ạ, em có dựng thử giao diện website cho Nha khoa Minh T�
 Em là Lợi, kỹ sư phần mềm, em chuyên xây website và hệ thống cho doanh nghiệp ạ. Thấy phòng khám mình trên Google được nhiều bệnh nhân khen quá, nên em làm thử bản này. {Chi} xem qua thử thấy hợp không nhé, cần chỉnh gì thêm cứ nhắn em sửa cho ạ!`;
 
 // Cố định nhóm theo doanh nghiệp, kể cả khi tạo lại demo.
-export const strategyFor = id => BigInt(id) % 2n === 0n ? 'demo' : 'short';
+
+export function chooseApproach(lead) {
+  const flags = lead.signals || [];
+  if (lead.approach === 'problem' && !flags.includes('issue')) return 'permission';
+  if (lead.approach && lead.approach !== 'auto') return lead.approach;
+  if (flags.includes('issue')) return 'problem';
+  if (flags.includes('ads') || lead.recent_ads) return 'business';
+  return ['demo','permission','business'][Number(BigInt(lead.id) % 3n)];
+}
 
 export function demoLimit(status, full, intro) {
   const cap = (value, fallback) => Math.max(1, Math.min(6, Math.floor(Number(value)) || fallback));
@@ -64,6 +72,15 @@ export function demoLimit(status, full, intro) {
 }
 
 export function messageRules(strategy) {
+  const guide = {
+    demo: 'Giới thiệu một lợi ích cụ thể trên ảnh demo gửi kèm. Kết bằng câu hỏi ngắn về tính năng đó.',
+    problem: 'Chỉ nêu vấn đề đã xác minh trong ghi chú, đề xuất cải thiện và xin phép gửi ảnh. Không khẳng định thiệt hại.',
+    business: 'Hỏi cách họ đang xử lý một việc cụ thể như đặt lịch hoặc nhận báo giá. Chưa gửi ảnh.',
+    permission: 'Xin phép gửi bản minh họa cho một nhu cầu cụ thể. Chưa gửi ảnh.',
+    decision: 'Hỏi có thể trao đổi với người phụ trách website qua kênh nào. Không yêu cầu số riêng. Chưa gửi ảnh.',
+  };
+  if (guide[strategy]) return MESSAGE_RULES.split('KHUNG BẮT BUỘC')[0] + guide[strategy] +
+    ' Viết 2–3 câu, 120–230 ký tự, có {chi}, tên doanh nghiệp và tên người gửi. Không khen chung chung, không bịa, không giá, link hoặc số điện thoại. Chỉ tiếng Việt.';
   if (strategy !== 'short') return MESSAGE_RULES;
   return MESSAGE_RULES.split('KHUNG BẮT BUỘC')[0] + `
 Viết 2–3 câu, 120–230 ký tự. Chào {chi}, giới thiệu tên và nhắc tên doanh nghiệp.
@@ -105,7 +122,7 @@ export function messageOnlyPrompt(factsText, sender, leadName, { screens = [], o
     ? screens.map((s) => `- ${s.title}${s.brief ? `: ${s.brief}` : ''}`).join('\n')
     : '- Trang chủ';
   return [
-    { role: 'system', content: `Bạn là freelancer người Việt làm website, đang viết tin nhắn Zalo chào khách kèm ảnh bộ demo đã làm sẵn. Chỉ trả lời bằng 1 object JSON hợp lệ: {"message": "..."}.\n\n${messageRules(strategy)}` },
+    { role: 'system', content: `Bạn là freelancer người Việt làm website, đang viết tin nhắn Zalo chào khách theo chiến lược đã chọn. Chỉ trả lời bằng 1 object JSON hợp lệ: {"message": "..."}.\n\n${messageRules(strategy)}` },
     { role: 'user', content: `THÔNG TIN KHÁCH:\n${factsText}\n\n${oldSiteUrl ? `WEBSITE HIỆN TẠI: ${oldSiteUrl} → bộ demo là bản LÀM MỚI giao diện website này.` : 'WEBSITE HIỆN TẠI: chưa xác minh, không khẳng định khách chưa có web.'}\n\nBỘ DEMO ĐÃ LÀM (các màn hình, dùng để nói đúng lợi ích):\n${demo}\n\nNGƯỜI GỬI: ${sender.name}. Tin nhắn gửi "${leadName}".` },
   ];
 }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chat, parseJson, MODEL, JUDGE_MODEL } from './llm.js';
 import { planMessages, htmlPrompt, withSkill, judgeMessages, CLICHES, leadFacts } from './prompts.js';
-import { demoLimit, strategyFor, renderMessage, messageIssues, messageOnlyPrompt, cleanTemplate } from './message.js';
+import { demoLimit, chooseApproach, renderMessage, messageIssues, messageOnlyPrompt, cleanTemplate } from './message.js';
 import { normalizePlan } from './spec.js';
 import { shopPhoto } from './images.js';
 import { buildLlmPage } from './llmhtml.js';
@@ -32,7 +32,10 @@ async function setting(pool, key, fallback) {
 
 async function loadLead(pool, businessId) {
   const r = await pool.query(
-    `SELECT a.*, b.category, b.address, b.owner_gender FROM a_leads a JOIN businesses b ON b.id = a.id WHERE a.id = $1`, [businessId]);
+    `SELECT a.*, b.category, b.address, b.owner_gender,b.approach,b.evidence,ai.signals,
+      (f.is_running_ads AND f.scraped_at>now()-interval '30 days') AS recent_ads
+      FROM a_leads a JOIN businesses b ON b.id = a.id JOIN active_intent ai ON ai.id=b.id
+      LEFT JOIN facebook_pages f ON f.business_id=b.id WHERE a.id = $1`, [businessId]);
   if (!r.rows[0]) throw new Error(`Không tìm thấy lead ${businessId}`);
   return r.rows[0];
 }
@@ -117,12 +120,14 @@ export async function shootHtml(html, { id, view, track }) {
 }
 
 export async function generateForLead(pool, businessId) {
+  const lead = await loadLead(pool, businessId);
+  lead.strategy = chooseApproach(lead);
   await pool.query(
     `UPDATE outreach SET status = 'skipped', updated_at = now(), error = 'thay bằng bản tạo lại'
      WHERE business_id = $1 AND status IN ('generating','draft','approved')`, [businessId]);
   const id = (await pool.query(
     `INSERT INTO outreach (business_id, status, model, template, strategy) VALUES ($1, 'generating', $2, 'llm-v2', $3) RETURNING id`,
-    [businessId, MODEL, strategyFor(businessId)])).rows[0].id;
+    [businessId, MODEL, lead.strategy])).rows[0].id;
 
   let tokensIn = 0, tokensOut = 0, tokensCached = 0;
   const track = (r) => { tokensIn += r.tokensIn || 0; tokensOut += r.tokensOut || 0; tokensCached += r.tokensCached || 0; return r; };
@@ -137,7 +142,6 @@ export async function generateForLead(pool, businessId) {
   };
 
   try {
-    const lead = await loadLead(pool, businessId);
     const sender = { name: await setting(pool, 'outreach_sender_name', 'em'), intro: await setting(pool, 'outreach_sender_intro', 'em làm website') };
     const maxScreens = demoLimit(lead.status, await setting(pool, 'outreach_max_pages', 4),
       await setting(pool, 'outreach_intro_pages', 1));
@@ -258,7 +262,8 @@ export async function regenerateMessage(pool, outreachId) {
   if (!['draft', 'approved'].includes(o.status)) throw Object.assign(new Error('Chỉ viết lại tin nhắn cho bản chưa gửi'), { status: 400 });
   const lead = await loadLead(pool, o.business_id);
   const sender = { name: await setting(pool, 'outreach_sender_name', 'em') };
-  const msgs = messageOnlyPrompt(leadFacts(lead), sender, lead.name, { strategy: o.strategy, screens: o.site_plan?.screens || [], oldSiteUrl: o.site_plan?.old_site?.url || null });
+  const strategy = chooseApproach(lead);
+  const msgs = messageOnlyPrompt(leadFacts(lead) + (lead.signals?.length ? "\nCăn cứ đã kiểm tra: "+lead.evidence : ""), sender, lead.name, { strategy, screens: o.site_plan?.screens || [], oldSiteUrl: o.site_plan?.old_site?.url || null });
   const r = await chat({ messages: msgs, maxTokens: 1500, temperature: 0.8, json: true });
   let template;
   try { template = cleanTemplate(parseJson(r.content).message); } catch { template = ''; }
@@ -271,10 +276,10 @@ export async function regenerateMessage(pool, outreachId) {
     .filter((x) => !/tin nhắn|câu|giọng|mở đầu|xưng|chữ ký|emoji|sáo rỗng|chào/i.test(x));
   const issues = [...messageIssues(template, lead.name), ...humanPenalty(message).issues, ...old].slice(0, 6);
   await pool.query(
-    `UPDATE outreach SET message = $2, message_original = $2, message_template = $3, judge_issues = $4,
+    `UPDATE outreach SET message = $2, message_original = $2, message_template = $3, judge_issues = $4, strategy = $8,
        tokens_in = coalesce(tokens_in, 0) + $5, tokens_out = coalesce(tokens_out, 0) + $6, tokens_cached = coalesce(tokens_cached, 0) + $7, updated_at = now()
-     WHERE id = $1`,
-    [outreachId, message, template, JSON.stringify(issues), r.tokensIn || 0, r.tokensOut || 0, r.tokensCached || 0]);
+     WHERE id = $1 AND status IN ('draft','approved')`,
+    [outreachId, message, template, JSON.stringify(issues), r.tokensIn || 0, r.tokensOut || 0, r.tokensCached || 0, strategy]);
   return { id: outreachId, message };
 }
 

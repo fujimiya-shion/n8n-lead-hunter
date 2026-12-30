@@ -201,6 +201,113 @@ function QueueButton() {
 
 // ---------------------------------------------------------------- trang: Lead đã crawl
 const DEFAULT_FILTERS = { q: '', industry: [], area: [], website: [], status: [], demo: '', min_score: null, phone: false };
+const APPROACHES = {auto:'Tự chọn',demo:'Demo kèm ảnh',permission:'Xin phép gửi ảnh',problem:'Vấn đề đã xác minh',business:'Hỏi quy trình',decision:'Tìm người phụ trách'};
+const SIGNALS = { request:'Đang tìm người làm web',issue:'Đã xác minh lỗi web',opening:'Khai trương',expanding:'Mở chi nhánh',ads:'Đang quảng cáo',hiring:'Tuyển marketing',active:'Fanpage hoạt động' };
+const optionsOf = obj => Object.entries(obj).map(([value,label])=>({value,label}));
+
+function Qualification({row,refresh}) {
+  const {message}=A.App.useApp();
+  const [form,set]=useState(null);
+  const url='/api/leads/'+row.id+'/qualification';
+  const open=async e=>{
+    e.stopPropagation();
+    try {set(await api(url));} catch(e){message.error(e.message);}
+  };
+  const save=async()=>{
+    try {
+      await api(url,{method:'PUT',body:{...form,phones:form.phones.filter(p=>p.kind==='mobile')}});
+      set(null); refresh(); message.success('Đã lưu và tính lại điểm');
+    } catch(e){message.error(e.message);}
+  };
+  return html`<div onClick=${e=>e.stopPropagation()}>
+    <${A.Button} size="small" onClick=${open}>${row.phone?'Zalo ✓':'Kiểm tra Zalo'} · Nhu cầu<//>
+    ${form && html`<${A.Modal} open title=${row.name} onOk=${save} okText="Lưu và tính điểm" cancelText="Huỷ" onCancel=${()=>set(null)}>
+      <${A.Space} direction="vertical" style=${{width:'100%'}}>
+        ${form.phones.map((p,i)=>html`<${A.Flex} key=${p.id} align="center" justify="space-between">
+          <${Text} copyable>${p.phone}</${Text}>
+          ${p.kind==='mobile'?html`<${A.Select} style=${{width:190}} options=${optionsOf({unknown:'Chưa xác minh',yes:'Có Zalo',no:'Không có Zalo'})}
+            value=${p.state} onChange=${state=>set({...form,phones:form.phones.map((x,j)=>i===j?{...x,state}:x)})} />`:p.kind==='hotline'?'Tổng đài / máy bàn':'Số không hợp lệ'}
+        <//>`)}
+        <${Text} type="secondary">Xác minh bằng tay. Chỉ số di động có Zalo được dùng để gửi tin. Tín hiệu có hiệu lực 30 ngày.</${Text}>
+        <${A.Checkbox.Group} options=${optionsOf(SIGNALS)} value=${form.signals} onChange=${signals=>set({...form,signals})} />
+        <${A.Input.TextArea} maxLength=${500} placeholder="Căn cứ đã kiểm tra, không nhập thông tin riêng tư" value=${form.evidence} onChange=${e=>set({...form,evidence:e.target.value})} />
+        <b>Cách tiếp cận cho lần tạo hoặc viết lại tiếp theo</b>
+        <${A.Select} style=${{width:'100%'}} value=${form.approach} options=${optionsOf(APPROACHES)} onChange=${approach=>set({...form,approach})} />
+      <//>
+    <//>`}
+  </div>`;
+}
+
+function AssistantPanel({row,onReject}) {
+  const {message}=A.App.useApp();
+  const [input,edit]=useState('');
+  const [answer,show]=useState(null);
+  const [busy,wait]=useState(false);
+  const ask=async()=>{
+    wait(true);
+    try {show(await api('/api/leads/'+row.business_id+'/copilot',{method:'POST',body:{text:input}}));}
+    catch(e){message.error(e.message);} finally {wait(false);}
+  };
+  return html`<details><summary style=${{cursor:'pointer'}}>Trợ lý trả lời khách</summary>
+    <p>Ẩn thông tin riêng tư trước khi gửi nội dung cho nhà cung cấp AI. Kiểm tra lại trước khi dùng.</p>
+    <${A.Input.TextArea} disabled=${busy} maxLength=${2000} placeholder="Dán phản hồi của khách" value=${input} onChange=${e=>{edit(e.target.value);show(null);}} />
+    <${A.Button} loading=${busy} disabled=${!input.trim()} onClick=${ask}>Gợi ý phản hồi<//>
+    ${answer && html`<p><strong>${answer.intent}</strong></p>`}
+    ${answer?.stop ? html`<${A.Button} danger onClick=${onReject}>Ghi nhận từ chối<//>` :
+      answer && html`<${Paragraph} copyable>${answer.draft}</${Paragraph}>`}
+  </details>`;
+}
+
+function QuoteOptions({row,choose}) {
+  const [plans,set]=useState(['Cơ bản','Doanh nghiệp','Nâng cao'].map(name=>({name,scope:'',price:null})));
+  const [terms,edit]=useState('');
+  const change=(i,patch)=>set(plans.map((p,j)=>j===i?{...p,...patch}:p));
+  const valid=plans.every(p=>Number.isSafeInteger(p.price)&&p.price>0&&p.scope.trim())&&terms.trim();
+  const text=['Em gửi các phương án website cho '+row.name,...plans.map(p=>p.name+' · '+fmt(p.price)+' đ — '+p.scope),terms].join('\n');
+  return html`<details><summary style=${{cursor:'pointer'}}>Soạn ba phương án báo giá</summary>
+    ${plans.map((p,i)=>html`<div key=${i} style=${{marginTop:10}}>
+      <strong>${p.name} </strong><${A.InputNumber} placeholder="VND" min=${1} precision=${0} style=${{width:180}} value=${p.price} onChange=${price=>change(i,{price})} />
+      <${A.Input} maxLength=${250} placeholder="Phạm vi và tính năng" value=${p.scope} onChange=${e=>change(i,{scope:e.target.value})} />
+    </div>`)}
+    <${A.Input.TextArea} maxLength=${600} placeholder="Phí năm, hosting, tên miền, tiến độ, bàn giao code, bảo hành, số lần sửa" value=${terms} onChange=${e=>edit(e.target.value)} />
+    ${valid && html`<${Paragraph} copyable style=${{whiteSpace:'pre-wrap'}}>${text}</${Paragraph}>
+      Ghi nhận gói đề xuất chính
+      ${plans.map(p=>html`<${A.Button} key=${p.name} onClick=${()=>choose(p.price,text)}>${p.name}<//>`)}`}
+  </details>`;
+}
+
+function ShareButton({row}) {
+  const {message}=A.App.useApp();
+  const [url,set]=useState('');
+  const change=async method=>{
+    try {
+      const r=await api('/api/outreach/'+row.id+'/share',{method,body:{}});
+      set(r.url||'');
+      if (!r.url) message.success('Đã thu hồi');
+    } catch(e){message.error(e.message);}
+  };
+  return html`<div>
+    <${A.Button} size="small" onClick=${()=>change('POST')}>Tạo link demo 72h<//>
+    <${A.Button} size="small" onClick=${()=>change('DELETE')}>Thu hồi<//>
+    ${url && html`<${Paragraph} copyable>${url}</${Paragraph}>`}
+  </div>`;
+}
+
+function Outcome({row,update}) {
+  const [kind,set]=useState(null);
+  const [value,edit]=useState(null);
+  const won=kind==='won';
+  return html`<${A.Select} disabled=${row.declined} size="small" style=${{width:140}} value=${row.lead_status}
+    options=${LEAD_STATUS} onChange=${v=>{ if (['lost','won'].includes(v)){set(v); edit(null);} else update(row,{status:v}); }} />
+    ${kind && html`<${A.Modal} open title=${won?'Doanh thu thực thu (VND)':'Lý do mất khách'} onCancel=${()=>set(null)}
+      okButtonProps=${{disabled:won?!Number.isSafeInteger(value):!value?.trim()}}
+      onOk=${()=>{update(row,{status:kind,...(won?{revenue:value}:{loss_reason:value})});set(null);}}>
+      ${won?html`<${A.InputNumber} style=${{width:'100%'}} min=${0} precision=${0} value=${value} onChange=${edit} />`:
+        html`<${A.Input} maxLength=${200} value=${value} onChange=${e=>edit(e.target.value)} />`}
+    <//>`}
+    <div>${row.loss_reason||row.refusal||(row.revenue!=null?fmt(row.revenue)+' đ':'')}</div>`;
+}
+
 function LeadsPage() {
   const { status, version, refreshStatus, openDemo } = useStudio();
   const { message, modal } = A.App.useApp();
@@ -243,7 +350,7 @@ function LeadsPage() {
         <${A.List} size="small" bordered style=${{ maxHeight: 260, overflow: 'auto', margin: '12px 0' }} dataSource=${rows}
           renderItem=${(r) => html`<${A.List.Item}><${Text} ellipsis style=${{ maxWidth: 330 }}>${r.name}</${Text}><${A.Tag} color=${scoreColor(r.score)}>${r.score} điểm</${A.Tag}><//>`} />
         <${Text} type="secondary" style=${{ fontSize: 13 }}>
-          Chạy lần lượt, mỗi lead khoảng 3–8 phút và 60–110k token. Theo dõi ở nút "Hàng đợi" trên đầu trang.
+          Số màn hình phụ thuộc vào trạng thái quan tâm và giới hạn trong Cài đặt. Theo dõi ở nút "Hàng đợi" trên đầu trang.
           ${hasDemo ? ` ${hasDemo} lead đã có demo — bản cũ sẽ được thay bằng bản mới.` : ''}
         </${Text}>
       </div>`,
@@ -279,7 +386,10 @@ function LeadsPage() {
     { title: 'Google', key: 'reviews', sorter: true, width: 120, render: (_, r) => (r.rating
       ? html`<span><${I.StarFilled} style=${{ color: '#fadb14' }} /> ${Number(r.rating).toLocaleString('vi-VN')} <${Text} type="secondary">(${fmt(r.review_count)})</${Text}></span>`
       : html`<${Text} type="secondary">${r.review_count ? `${fmt(r.review_count)} review` : '—'}</${Text}>`) },
-    { title: 'SĐT', dataIndex: 'phone', key: 'phone', width: 140, render: (v) => (v ? html`<${Text} copyable=${{ tooltips: ['Copy', 'Đã copy'] }} style=${{ fontVariantNumeric: 'tabular-nums' }}>${v}</${Text}>` : html`<${Text} type="secondary">—</${Text}>`) },
+    { title: 'Liên hệ', key: 'phone', width: 225, render: (_,r) => html`<div>
+      <div>${r.phone||r.all_phones||'—'}</div>
+      <${Qualification} row=${r} refresh=${()=>{load(true);refreshStatus();}} />
+    </div>` },
     { title: 'Trạng thái', dataIndex: 'status_label', key: 'status', width: 120, render: (v) => html`<${A.Tag} bordered=${false}>${v}</${A.Tag}>` },
     { title: 'Demo', key: 'demo', width: 150, render: (_, r) => {
       const qi = queueOf.get(String(r.id));
@@ -305,7 +415,8 @@ function LeadsPage() {
         <${A.Select} allowClear placeholder="Demo" style=${{ width: 160 }} value=${filters.demo || undefined} onChange=${(v) => setF('demo', v || '')}
           options=${[{ value: 'none', label: 'Chưa có demo' }, { value: 'has', label: 'Đã có demo' }, ...['draft', 'approved', 'sent', 'failed'].map((k) => ({ value: k, label: `Demo: ${DEMO_STATUS[k].label}` }))]} />
         <${A.InputNumber} placeholder="Điểm từ" min=${0} max=${100} style=${{ width: 110 }} value=${filters.min_score} onChange=${(v) => setF('min_score', v)} />
-        <${A.Checkbox} checked=${filters.phone} onChange=${(e) => setF('phone', e.target.checked)}>Có SĐT</${A.Checkbox}>
+        <${A.Checkbox} checked=${filters.phone} onChange=${(e) => setF('phone', e.target.checked)}>Có Zalo đã xác minh</${A.Checkbox}>
+        <${A.Checkbox} checked=${filters.check==='pending'} onChange=${e=>setF('check',e.target.checked?'pending':'')}>Chờ kiểm tra Zalo</${A.Checkbox}>
         ${activeFilters > 0 && html`<${A.Button} type="link" onClick=${() => { setFilters(DEFAULT_FILTERS); setQ(''); setPage((p) => ({ ...p, page: 1 })); }}>Xoá lọc (${activeFilters})<//>`}
       <//>
     <//>
@@ -489,7 +600,7 @@ function DemoDrawer({ id, onClose }) {
     ${editable && html`<${A.Button} danger onClick=${() => setStatus('skipped')}>Bỏ qua<//>`}
     ${r.status === 'approved' && html`<${A.Button} onClick=${() => setStatus('draft')}>Về chờ duyệt<//>`}
     ${r.status === 'draft' && html`<${A.Button} type="primary" icon=${html`<${I.CheckOutlined} />`} onClick=${() => setStatus('approved')}>Duyệt<//>`}
-    ${r.status === 'approved' && html`<${A.Button} type="primary" style=${{ background: '#52c41a' }} icon=${html`<${I.SendOutlined} />`} onClick=${() => setStatus('sent')}>Tôi đã gửi<//>`}
+    ${['approved','sent'].includes(r.status) && html`<${ShareButton} key=${r.id} row=${r} />`}
   <//>`;
 
   return html`<${A.Drawer} open width=${Math.min(1280, window.innerWidth - 40)} onClose=${onClose} destroyOnClose footer=${footer}
@@ -601,22 +712,23 @@ function Gallery({ r, copy }) {
 
 // ---------------------------------------------------------------- trang: Gửi tin (bạn tự gửi qua Zalo)
 function SendPage() {
+  const [images,setImages]=useState(null);
   const { refreshStatus, openDemo } = useStudio();
   const { message } = A.App.useApp();
   const [rows, loading, reload] = useOutreach('approved');
   const [cur, setCur] = useState(null);
   const [done, setDone] = useState({});
   const r = rows.find((x) => x.id === cur) || rows[0];
-  useEffect(() => { setDone({}); }, [r?.id]);
+  useEffect(() => { setDone({}); setImages(null); }, [r?.id]);
   const mark = (k) => setDone((d) => ({ ...d, [k]: true }));
   const copy = async (k, fn, label) => { try { await fn(); mark(k); message.success(`Đã copy ${label}`); } catch (e) { message.error(e.message); } };
   const next = () => { const i = rows.findIndex((x) => x.id === r.id); setCur(rows[i + 1]?.id || rows[0]?.id || null); };
   const setSt = async (st) => {
-    try { await api(`/api/outreach/${r.id}`, { method: 'PATCH', body: { status: st } }); message.success(st === 'sent' ? 'Đã ghi nhận đã gửi' : 'Đã bỏ qua lead'); next(); reload(true); refreshStatus(); }
+    try { await api(`/api/outreach/${r.id}`, { method: 'PATCH', body: { status: st, image_count:images } }); message.success(st === 'sent' ? 'Đã ghi nhận đã gửi' : 'Đã bỏ qua lead'); next(); reload(true); refreshStatus(); }
     catch (e) { message.error(e.message); }
   };
   if (!loading && !rows.length) return html`<${A.Card}><${A.Result} icon=${html`<${I.SmileOutlined} />`} title="Không có bản nào chờ gửi"
-    subTitle="Duyệt demo ở trang Duyệt demo, bản đã duyệt sẽ hiện ở đây để bạn tự gửi qua Zalo." extra=${html`<${A.Button} type="primary" href="#/demos">Tới trang Duyệt demo<//>`} /><//>`;
+    subTitle="Kiểm tra số ở Lead đã crawl rồi duyệt demo để gửi qua Zalo." extra=${html`<${A.Button} type="primary" href="#/demos">Tới trang Duyệt demo<//>`} /><//>`;
   const shots = r ? suggestedShots(r) : [];
   const step = (k, n, title, desc, action) => html`<${A.Card} size="small" key=${k} style=${{ borderColor: done[k] ? '#b7eb8f' : undefined, background: done[k] ? '#f6ffed' : undefined }}>
     <${A.Flex} gap=${12} align="center">
@@ -646,6 +758,7 @@ function SendPage() {
           ${step('msg', 2, 'Copy tin nhắn · ' + STRATEGY[r.strategy], 'Dán vào khung chat (chưa bấm gửi)',
             html`<${A.Button} icon=${html`<${I.CopyOutlined} />`} onClick=${() => copy('msg', () => copyText(r.message), 'tin nhắn')}>Copy<//>`)}
           <${A.Card} size="small" style=${{ background: '#fafafa' }}><${Paragraph} style=${{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 13 }}>${r.message}</${Paragraph}><//>
+          ${!['demo','legacy','short'].includes(r.strategy) && html`<${A.Alert} type="info" message="Gửi lời mở đầu trước. Đợi khách đồng ý rồi mới gửi ảnh." />`}
           ${step('imgs', 3, 'Chọn ảnh demo', 'Gợi ý gửi một ảnh nổi bật trước. Giữ các ảnh còn lại để tư vấn.', null)}
           <${A.Row} gutter=${[12, 12]}>
             ${shots.map((x) => html`<${A.Col} key=${x.file} xs=${12} sm=${8} md=${Math.max(4, Math.floor(24 / Math.max(shots.length, 1)))}>
@@ -656,10 +769,11 @@ function SendPage() {
             <//>`)}
           <//>
           <${A.Flex} gap=${8} style=${{ marginTop: 8 }}>
+            <${A.InputNumber} min=${0} max=${50} precision=${0} value=${images} onChange=${setImages} placeholder="Số ảnh (0 nếu không)" style=${{width:190}} />
             <${A.Button} onClick=${next}>Để sau<//>
             <${A.Button} danger onClick=${() => setSt('skipped')}>Bỏ qua lead này<//>
             <span style=${{ flex: 1 }} />
-            <${A.Button} type="primary" size="large" icon=${html`<${I.CheckOutlined} />`} style=${{ background: '#52c41a' }} onClick=${() => setSt('sent')}>Tôi đã gửi, sang khách tiếp<//>
+            <${A.Button} type="primary" size="large" disabled=${images===null} icon=${html`<${I.CheckOutlined} />`} style=${{ background: '#52c41a' }} onClick=${() => setSt('sent')}>Tôi đã gửi, sang khách tiếp<//>
           <//>
         <//>
       <//>`}
@@ -685,7 +799,7 @@ const EVENT_LABELS = {
   interested: 'Quan tâm', price: 'Hỏi giá', quoted: 'Đã báo giá',
   followup: 'Đã liên hệ lại', declined: 'Từ chối · ngừng liên hệ',
 };
-const STRATEGY = { legacy: 'Tin cũ', short: 'B · Hỏi ngắn', demo: 'A · Demo' };
+const STRATEGY = { ...APPROACHES, legacy: 'Tin cũ', short: 'Hỏi ngắn (cũ)' };
 
 function SalesDialog({ row, close, saved }) {
   const { message } = A.App.useApp();
@@ -709,12 +823,14 @@ function SalesDialog({ row, close, saved }) {
   };
   return html`<${A.Modal} open title=${row.name} onCancel=${close} footer=${null}>
     ${row.priority > 0 && html`<${A.Space} direction="vertical" style=${{ width: '100%' }}>
+      <${AssistantPanel} row=${row} onReject=${()=>{setKind('declined');setDetail('Khách yêu cầu ngừng liên hệ');}} />
+      <${QuoteOptions} row=${row} choose=${(price,text)=>{setKind('quoted');setAmount(price);setDetail(text);}} />
       <${A.Select} style=${{ width: '100%' }} value=${kind} options=${Object.entries(EVENT_LABELS).map(([value,label]) => ({value,label}))}
         onChange=${v => { setKind(v); setDetail(''); setAmount(null); }} />
       ${quote && html`<${A.InputNumber} min=${1} precision=${0} placeholder="Giá trọn gói (VND)" style=${{ width: '100%' }} value=${amount} onChange=${setAmount} />`}
       <${A.Input.TextArea} rows=${3} maxLength=${2000} value=${detail} onChange=${e => setDetail(e.target.value)}
         placeholder=${quote ? 'Phạm vi, thời gian bàn giao và chi phí phát sinh nếu có' : kind === 'declined' ? 'Lý do từ chối' : 'Nội dung trao đổi (tuỳ chọn)'} />
-      ${quote && valid && html`<${Paragraph} copyable>Em gửi báo giá website cho ${row.name}. Gói ${fmt(amount)} đồng gồm ${detail.trim()}. Anh chị muốn em làm rõ thêm phần nào ạ?</${Paragraph}>`}
+      ${quote && valid && !detail.startsWith('Em gửi các phương án') && html`<${Paragraph} copyable>Em gửi báo giá website cho ${row.name}. Gói ${fmt(amount)} đồng gồm ${detail.trim()}. Anh chị muốn em làm rõ thêm phần nào ạ?</${Paragraph}>`}
       ${['price','quoted','interested'].includes(kind) && html`<${Text} type="secondary">Nếu chưa có lịch hẹn sắp tới, nhắc sau ${kind === 'price' ? 1 : 3} ngày. Bạn tự gửi tin.</${Text}>`}
       <${A.Button} type="primary" danger=${kind === 'declined'} loading=${busy} disabled=${!valid} onClick=${save}>
         ${quote ? 'Tôi đã gửi báo giá' : kind === 'declined' ? 'Lưu và ngừng liên hệ' : 'Lưu tương tác'}<//>
@@ -726,21 +842,31 @@ function SalesDialog({ row, close, saved }) {
 }
 
 function SalesReport({ rows }) {
+  const [group,change]=useState('industry');
   const groups = new Map();
   for (const r of rows) {
-    const key = JSON.stringify([r.industry, r.strategy]);
-    if (!groups.has(key)) groups.set(key, { key, industry:r.industry, strategy:STRATEGY[r.strategy], sent:0, replies:0, price:0, quotes:0, won:0 });
+    const segment=({
+      industry:r.first_industry||r.industry,area:r.first_area||r.area,source:r.first_source,
+      images:r.image_count==null?'Chưa ghi':r.image_count+' ảnh',
+      hour:r.first_sent && new Date(r.first_sent).toLocaleTimeString('vi-VN',{hour:'2-digit',timeZone:'Asia/Ho_Chi_Minh'}),
+      reason:r.loss_reason||r.refusal,score:r.first_score==null?null:Math.floor(r.first_score/10)*10+'–'+Math.min(100,Math.floor(r.first_score/10)*10+9)
+    })[group]||'Chưa ghi';
+    if (group==='reason' && !r.loss_reason && !r.refusal) continue;
+    const key = JSON.stringify([segment, r.strategy]);
+    if (!groups.has(key)) groups.set(key, { key, industry:segment, revenue:0, positive:0, strategy:STRATEGY[r.strategy], sent:0, replies:0, price:0, quotes:0, won:0 });
     const g = groups.get(key);
-    g.sent++;
+    g.sent++; g.revenue+=Number(r.revenue||0); if (r.interested) g.positive++;
     if (r.replied) g.replies++;
     if (r.asked_price) g.price++;
     if (r.quoted) g.quotes++;
     if (r.lead_status === 'won') g.won++;
   }
-  const columns = [['Ngành','industry'],['Tin đầu','strategy'],['Đã gửi','sent'],['Phản hồi','replies'],
-    ['Hỏi giá','price'],['Báo giá','quotes'],['Chốt','won']].map(([title,dataIndex]) => ({title,dataIndex}));
+  const columns = [['Nhóm','industry'],['Tin đầu','strategy'],['Đã gửi','sent'],['Phản hồi','replies'],
+    ['Quan tâm','positive'],['Hỏi giá','price'],['Báo giá','quotes'],['Chốt','won'],['Thực thu (đ)','revenue']].map(([title,dataIndex]) => ({title,dataIndex}));
   columns.splice(4,0,{ title:'Tỷ lệ phản hồi', render:(_,g) => (100*g.replies/g.sent).toFixed(1)+'%' });
-  return html`<details><summary style=${{ cursor:'pointer' }}>Hiệu quả theo ngành và mẫu tin đầu tiên</summary>
+  return html`<details><summary style=${{ cursor:'pointer' }}>Hiệu quả theo mẫu tin và nhóm khách</summary>
+    <${A.Select} style=${{width:210}} value=${group} onChange=${change}
+      options=${optionsOf({industry:'Ngành',area:'Khu vực',source:'Nguồn',images:'Số ảnh tin đầu',hour:'Giờ gửi (VN)',reason:'Lý do mất khách',score:'Điểm ban đầu'})} />
     <${Text} type="secondary">Mỗi doanh nghiệp tính một lần. Chỉ tính phản hồi được ghi nhận, kể cả từ chối.</${Text}>
     <${A.Table} size="small" columns=${columns} dataSource=${[...groups.values()]} scroll=${{ x:800 }} />
   </details>`;
@@ -801,9 +927,7 @@ function SentPage() {
       render: (v) => html`<${A.Tooltip} title=${ago(v)}><span>${v ? dayjs(v).format('DD/MM HH:mm') : '—'}<div><${Text} type="secondary" style=${{ fontSize: 12 }}>${v ? `${Math.max(0, dayjs().diff(dayjs(v), 'day'))} ngày trước` : ''}</${Text}></div></span><//>` },
     { title: 'Tin nhắn', dataIndex: 'message', key: 'msg', width: 90, render: (v) => html`<${A.Popover} title="Tin nhắn đã gửi" content=${html`<div style=${{ maxWidth: 380, whiteSpace: 'pre-wrap', fontSize: 13 }}>${v}</div>`}>
         <${A.Button} size="small" icon=${html`<${I.MessageOutlined} />`}>Xem<//><//>` },
-    { title: 'Trạng thái', key: 'status', width: 160, render: (_, r) => html`<${A.Select} size="small" style=${{ width: 140 }} disabled=${r.declined} value=${r.lead_status}
-        options=${LEAD_STATUS.map((s) => ({ value: s.value, label: html`<${A.Badge} color=${s.color === 'default' ? '#bfbfbf' : s.color} text=${s.label} />` }))}
-        onChange=${(v) => update(r, { status: v }, `Đã chuyển sang "${LEAD_STATUS.find((s) => s.value === v).label}"`)} />` },
+    { title: 'Trạng thái', key: 'status', width: 175, render: (_,r)=>html`<${Outcome} row=${r} update=${update} />` },
     { title: 'Hẹn gọi lại', key: 'call', width: 210, sorter: (a, b) => Date.parse(a.next_call_at || '9999') - Date.parse(b.next_call_at || '9999'),
       render: (_, r) => html`<${A.Space} size=${4}>
         <${A.DatePicker} size="small" disabled=${!r.priority} showTime=${{ format: 'HH:mm', minuteStep: 15 }} format="DD/MM HH:mm" placeholder="Chọn ngày giờ"
@@ -1047,6 +1171,9 @@ function EditorPage() {
 
 // ---------------------------------------------------------------- trang: Cài đặt
 const SETTINGS_META = {
+  outreach_bio:{group:'Portfolio',label:'Giới thiệu công khai',type:'text'},
+  outreach_work:{group:'Portfolio',label:'Dự án được phép giới thiệu',type:'text'},
+  outreach_terms:{group:'Portfolio',label:'Bàn giao và bảo hành',type:'text'},
   outreach_auto_generate: { group: 'Tạo demo', label: 'Tự tạo demo theo lịch hằng ngày', type: 'bool' },
   outreach_parallel_leads: { group: 'Tạo demo', label: 'Số lead tạo song song cùng lúc', type: 'num', min: 1, max: 10 },
   outreach_per_run: { group: 'Tạo demo', label: 'Số lead mỗi lượt tự động', type: 'num', min: 1, max: 50 },
@@ -1062,6 +1189,8 @@ const SETTINGS_META = {
   outreach_image_min_fit: { group: 'Ảnh', label: 'Độ phù hợp tối thiểu của ảnh', type: 'num', min: 0, max: 100 },
 };
 function SettingsPage() {
+  const [portfolio,setPortfolio]=useState('');
+  useEffect(()=>{api('/api/portfolio').then(r=>setPortfolio(r.url)).catch(()=>{});},[]);
   const { refreshStatus } = useStudio();
   const { message } = A.App.useApp();
   const [rows, setRows] = useState(null);
@@ -1081,6 +1210,7 @@ function SettingsPage() {
     return html`<${A.Input} defaultValue=${s.value} style=${{ maxWidth: 420 }} onBlur=${(e) => e.target.value !== s.value && save(s.key, e.target.value)} onPressEnter=${(e) => e.target.blur()} />`;
   };
   return html`<${A.Space} direction="vertical" size=${16} style=${{ width: '100%', maxWidth: 900 }}>
+    ${portfolio && html`<${A.Alert} type="info" message="Nhập giới thiệu để bật portfolio. Để trống để tắt." description=${html`<a href=${portfolio} target="_blank" rel="noreferrer">${portfolio}</a>`} />`}
     ${Object.entries(groups).map(([g, list]) => html`<${A.Card} key=${g} title=${g} size="small">
       ${list.map((s, i) => html`<div key=${s.key}>
         ${i > 0 && html`<${A.Divider} style=${{ margin: '12px 0' }} />`}
