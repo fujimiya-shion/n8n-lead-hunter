@@ -1,7 +1,7 @@
 import { FONTS } from './brand.js';
 import { DIRECTIONS, directionText } from './directions.js';
 import { VISUAL_STYLES, visualText } from './visualstyles.js';
-import { MESSAGE_RULES, messageRules, strategyFor } from './message.js';
+import { MESSAGE_RULES, messageRules, chooseApproach } from './message.js';
 
 export function leadFacts(lead) {
   const lines = [
@@ -18,7 +18,7 @@ export function leadFacts(lead) {
     lead.is_mobile_friendly === false ? 'Không thấy thẻ viewport, cần kiểm tra thủ công trước khi kết luận' : null,
     lead.copyright_year && lead.copyright_year < 2021 ? `HỆ THỐNG CŨ: Website ghi copyright năm ${lead.copyright_year}` : null,
     lead.cms ? `Nền tảng web hiện tại: ${lead.cms}` : null,
-    lead.fb_followers ? `Fanpage: ${lead.fb_followers} người theo dõi${lead.fb_running_ads ? ' (ĐANG CHẠY QUẢNG CÁO FACEBOOK)' : ''}` : null,
+    lead.fb_followers ? `Fanpage: ${lead.fb_followers} người theo dõi${lead.recent_ads ? ' (ĐANG CHẠY QUẢNG CÁO FACEBOOK)' : ''}` : null,
     lead.score_reasons ? `Ghi chú chấm điểm: ${lead.score_reasons}` : null,
   ];
   return lines.filter(Boolean).join('\n');
@@ -38,7 +38,7 @@ const planSystems = Array.from({ length: PLAN_VARIANTS }, () => `Bạn là freel
 và viết tin nhắn chào khách. Thiết kế có chủ đích, đúng cá tính của doanh nghiệp và khách hàng của họ, không "giống AI". Chỉ trả lời bằng 1 object JSON hợp lệ.
 Thông tin cụ thể (THÔNG TIN KHÁCH, NGƯỜI GỬI, WEBSITE HIỆN TẠI nếu có, các demo gần đây) nằm ở tin nhắn của người dùng.
 
-VIỆC 1 — "message": tin nhắn Zalo chào khách (gửi kèm ảnh bộ demo).
+VIỆC 1 — "message": tin nhắn Zalo chào khách (theo chiến lược bên dưới).
 ${MESSAGE_RULES}
 
 VIỆC 2 — "brand": nhận diện cho bộ demo, hợp với nghiệp vụ thật (xem NGHIỆP VỤ THẬT) và KHÁCH HÀNG của doanh nghiệp:
@@ -63,6 +63,7 @@ ${shuffle(Object.entries(DIRECTIONS)).map(([k, d]) => `  · ${k} — ${d.name}: 
 VIỆC 3 — "screens": các MÀN HÌNH của bộ demo (số lượng tối đa ghi trong tin nhắn người dùng) để chủ shop xem ảnh là hình dung được website và trải nghiệm khách hàng của chính ngành mình.
 - Màn hình đầu BẮT BUỘC là Trang chủ đầy đủ, "kind": "page" (header → các khối → footer).
 - Các màn hình sau: "section" (một phần nội dung cắt ra, không header/footer — vd dự án, bảng giá, ước tính chi phí) hoặc "modal" (hộp thoại nổi — vd form đặt lịch, chọn gói).
+- Chọn MỘT hành động kinh doanh chính và thể hiện ngay trên trang đầu: nha khoa/spa chọn dịch vụ và đặt lịch, nội thất/xây dựng dự toán và xin báo giá, trung tâm đăng ký học thử, nhà hàng đặt bàn, garage hẹn bảo dưỡng, cưới xem album và chọn gói. Không giả vờ đã kết nối hệ thống thật.
 - Nghĩ xem khách của ngành này thật sự cần làm gì trên website (vd xây dựng: xem dự án, ước tính chi phí; nhà hàng: thực đơn, đặt bàn…). Không theo khuôn có sẵn nào.
 - Bản làm mới (có WEBSITE HIỆN TẠI): trang chủ giữ các nội dung chính của trang chủ cũ (được sắp xếp lại hợp lý hơn); màn hình sau ưu tiên các trang/mục CÓ THẬT trên web cũ (theo menu).
 - "brief": 2–4 câu CHỈ nói màn hình giúp khách làm gì và cần nội dung gì (vd: "khách muốn biết chi phí trước khi gọi → cần đơn giá theo hạng mục và cách tính").
@@ -83,9 +84,10 @@ Trả về JSON đúng khung:
  * oldSite: bản phân tích website cũ (nếu web còn sống) → bộ demo là bản "làm mới" web cũ.
  */
 export function planMessages(lead, sender, maxScreens, recent = '', { oldSite = null } = {}) {
-  const system = planSystems[Math.floor(Math.random() * PLAN_VARIANTS)].replace(MESSAGE_RULES, () => messageRules(strategyFor(lead.id)));
+  const system = planSystems[Math.floor(Math.random() * PLAN_VARIANTS)].replace(MESSAGE_RULES, () => messageRules(lead.strategy || chooseApproach(lead)));
   const user = `THÔNG TIN KHÁCH:
 ${leadFacts(lead)}
+${lead.signals?.length ? 'Bằng chứng chỉ dùng cho tin nhắn, không đưa vào demo: '+JSON.stringify(lead.evidence) : ''}
 ${oldSite ? `
 WEBSITE HIỆN TẠI CỦA KHÁCH — bộ demo là bản LÀM MỚI website này (đã phân tích từ HTML thật):
 ${oldSite.brief}
