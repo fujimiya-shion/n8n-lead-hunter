@@ -1,7 +1,7 @@
 import { FONTS } from './brand.js';
 import { DIRECTIONS, directionText } from './directions.js';
 import { VISUAL_STYLES, visualText } from './visualstyles.js';
-import { MESSAGE_RULES, messageRules, chooseApproach } from './message.js';
+import { MESSAGE_RULES } from './message.js';
 
 export function leadFacts(lead) {
   const lines = [
@@ -13,12 +13,12 @@ export function leadFacts(lead) {
     lead.emails ? `Email: ${lead.emails}` : null,
     lead.rating ? `Đánh giá: ${lead.rating}★ với ${lead.review_count} lượt review` : `Số review: ${lead.review_count}`,
     `Hiện trạng website: ${lead.website_label}${lead.website_url ? ` (${lead.website_url})` : ''}`,
-    lead.web_reachable === false ? 'Lần kiểm tra tự động không truy cập được, không kết luận web sập hay hết hạn' : null,
+    lead.web_reachable === false ? 'Lần kiểm tra tự động không truy cập được website, không kết luận web sập hay hết hạn' : null,
     lead.has_ssl === false ? 'LỖI BẢO MẬT: Website chưa có SSL (http, Chrome/Safari cảnh báo "Không an toàn")' : null,
-    lead.is_mobile_friendly === false ? 'Không thấy thẻ viewport, cần kiểm tra thủ công trước khi kết luận' : null,
+    lead.is_mobile_friendly === false ? 'LỖI HIỂN THỊ: Website vỡ khung/chữ nhỏ trên điện thoại' : null,
     lead.copyright_year && lead.copyright_year < 2021 ? `HỆ THỐNG CŨ: Website ghi copyright năm ${lead.copyright_year}` : null,
     lead.cms ? `Nền tảng web hiện tại: ${lead.cms}` : null,
-    lead.fb_followers ? `Fanpage: ${lead.fb_followers} người theo dõi${lead.recent_ads ? ' (ĐANG CHẠY QUẢNG CÁO FACEBOOK)' : ''}` : null,
+    lead.fb_followers ? `Fanpage: ${lead.fb_followers} người theo dõi${lead.fb_running_ads ? ' (ĐANG CHẠY QUẢNG CÁO FACEBOOK)' : ''}` : null,
     lead.score_reasons ? `Ghi chú chấm điểm: ${lead.score_reasons}` : null,
   ];
   return lines.filter(Boolean).join('\n');
@@ -38,7 +38,7 @@ const planSystems = Array.from({ length: PLAN_VARIANTS }, () => `Bạn là freel
 và viết tin nhắn chào khách. Thiết kế có chủ đích, đúng cá tính của doanh nghiệp và khách hàng của họ, không "giống AI". Chỉ trả lời bằng 1 object JSON hợp lệ.
 Thông tin cụ thể (THÔNG TIN KHÁCH, NGƯỜI GỬI, WEBSITE HIỆN TẠI nếu có, các demo gần đây) nằm ở tin nhắn của người dùng.
 
-VIỆC 1 — "message": tin nhắn Zalo chào khách (theo chiến lược bên dưới).
+VIỆC 1 — "message": tin nhắn Zalo chào khách (gửi kèm ảnh bộ demo).
 ${MESSAGE_RULES}
 
 VIỆC 2 — "brand": nhận diện cho bộ demo, hợp với nghiệp vụ thật (xem NGHIỆP VỤ THẬT) và KHÁCH HÀNG của doanh nghiệp:
@@ -63,7 +63,6 @@ ${shuffle(Object.entries(DIRECTIONS)).map(([k, d]) => `  · ${k} — ${d.name}: 
 VIỆC 3 — "screens": các MÀN HÌNH của bộ demo (số lượng tối đa ghi trong tin nhắn người dùng) để chủ shop xem ảnh là hình dung được website và trải nghiệm khách hàng của chính ngành mình.
 - Màn hình đầu BẮT BUỘC là Trang chủ đầy đủ, "kind": "page" (header → các khối → footer).
 - Các màn hình sau: "section" (một phần nội dung cắt ra, không header/footer — vd dự án, bảng giá, ước tính chi phí) hoặc "modal" (hộp thoại nổi — vd form đặt lịch, chọn gói).
-- Chọn MỘT hành động kinh doanh chính và thể hiện ngay trên trang đầu: nha khoa/spa chọn dịch vụ và đặt lịch, nội thất/xây dựng dự toán và xin báo giá, trung tâm đăng ký học thử, nhà hàng đặt bàn, garage hẹn bảo dưỡng, cưới xem album và chọn gói. Không giả vờ đã kết nối hệ thống thật.
 - Nghĩ xem khách của ngành này thật sự cần làm gì trên website (vd xây dựng: xem dự án, ước tính chi phí; nhà hàng: thực đơn, đặt bàn…). Không theo khuôn có sẵn nào.
 - Bản làm mới (có WEBSITE HIỆN TẠI): trang chủ giữ các nội dung chính của trang chủ cũ (được sắp xếp lại hợp lý hơn); màn hình sau ưu tiên các trang/mục CÓ THẬT trên web cũ (theo menu).
 - "brief": 2–4 câu CHỈ nói màn hình giúp khách làm gì và cần nội dung gì (vd: "khách muốn biết chi phí trước khi gọi → cần đơn giá theo hạng mục và cách tính").
@@ -84,18 +83,17 @@ Trả về JSON đúng khung:
  * oldSite: bản phân tích website cũ (nếu web còn sống) → bộ demo là bản "làm mới" web cũ.
  */
 export function planMessages(lead, sender, maxScreens, recent = '', { oldSite = null } = {}) {
-  const system = planSystems[Math.floor(Math.random() * PLAN_VARIANTS)].replace(MESSAGE_RULES, () => messageRules(lead.strategy || chooseApproach(lead)));
+  const system = planSystems[Math.floor(Math.random() * PLAN_VARIANTS)];
   const user = `THÔNG TIN KHÁCH:
 ${leadFacts(lead)}
-${lead.signals?.length ? 'Bằng chứng chỉ dùng cho tin nhắn, không đưa vào demo: '+JSON.stringify(lead.evidence) : ''}
 ${oldSite ? `
 WEBSITE HIỆN TẠI CỦA KHÁCH — bộ demo là bản LÀM MỚI website này (đã phân tích từ HTML thật):
 ${oldSite.brief}
-` : '\nWEBSITE HIỆN TẠI: chưa xác minh, không khẳng định khách chưa có web.\n'}${oldSite?.colors?.length ? `
+` : '\nWEBSITE HIỆN TẠI: không có (thiết kế mới hoàn toàn).\n'}${oldSite?.colors?.length ? `
 MÀU WEBSITE CŨ: ${oldSite.colors.join(', ')}${oldSite.primary ? ` (màu thương hiệu chính: ${oldSite.primary})` : ''}.
 → BẮT BUỘC giữ đúng bộ màu này (primary = màu thương hiệu chính của web cũ; accent/secondary lấy từ các màu còn lại nếu hợp) để khách nhận ra thương hiệu của mình; chỉ chỉnh độ đậm/nhạt khi cần cho dễ đọc. Style chọn sao cho hợp với bộ màu và nghiệp vụ.
 ` : ''}
-NGƯỜI GỬI: ${sender.name}. (tin nhắn gửi "${lead.name}"; tên người gửi nằm trong câu "Em là ${sender.name}…", KHÔNG ký tên cuối tin)
+NGƯỜI GỬI: ${sender.name}. (tin nhắn gửi "${lead.name}"; tên người gửi nằm trong câu chào "…em là ${sender.name}, kỹ sư phần mềm", KHÔNG ký tên cuối tin)
 SỐ MÀN HÌNH: 1 đến ${maxScreens}.
 ${recent ? `CÁC DEMO GẦN ĐÂY: ${recent}\n` : ''}`;
   return [{ role: 'system', content: system }, { role: 'user', content: user }];
@@ -159,7 +157,7 @@ export function judgeMessages(lead, message, demoSummary, { oldSite = null } = {
   const user = `Một kỹ sư web sắp tự tay gửi tin nhắn Zalo kèm ảnh demo website cho chủ doanh nghiệp sau:
 ${leadFacts(lead)}
 
-TIN NHẮN (có thể là bản ngắn hoặc 2 đoạn; cách gọi "bên mình" là do chưa biết giới tính người nhận, cũng là cố ý):
+TIN NHẮN (khung 3 câu ngắn, câu chào + giới thiệu + câu hỏi cuối cố định là CỐ Ý; KHÔNG có link là cố ý vì gửi link dễ bị report lừa đảo — đừng góp ý thêm link; cách gọi "bên mình" là do chưa biết giới tính người nhận, cũng là cố ý):
 """${message}"""
 
 ${oldSite ? `Bộ demo là bản LÀM MỚI website hiện tại của khách. Nội dung thật lấy từ web cũ (được dùng, KHÔNG tính là bịa):\n${oldSite.brief}\n\n` : ''}TÓM TẮT BỘ DEMO (nhiều trang):

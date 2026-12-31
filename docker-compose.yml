@@ -107,10 +107,8 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${FORWARD_STUDIO_PORT:-8082}:8082"
-      - "127.0.0.1:${FORWARD_SHOWCASE_PORT:-8083}:8083"
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      SHOWCASE_URL: ${SHOWCASE_URL:-http://localhost:${FORWARD_SHOWCASE_PORT:-8083}}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}

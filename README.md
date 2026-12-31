@@ -87,7 +87,7 @@ Service `studio` (thư mục `studio/`, Node + Playwright). Trang quản trị: 
 **Chọn lead để tạo demo:** trang **Lead đã crawl** liệt kê toàn bộ lead (lọc theo ngành, khu vực, website, điểm, trạng thái demo).
 Tick các lead muốn làm → **Tạo demo** → lead vào **hàng đợi** (bảng `generate_queue`, chạy lần lượt, huỷ được lead chưa chạy;
 studio khởi động lại thì lead đang chạy dở được chạy lại). Lịch 10:00 chỉ tự tạo demo khi bật `outreach_auto_generate`
-(khi đó lấy `outreach_per_run` lead `to_contact` có Zalo đã xác minh, điểm ≥ `outreach_min_lead_score`). Không có ngành nào bị hardcode.
+(khi đó lấy `outreach_per_run` lead `to_contact` có SĐT, điểm ≥ `outreach_min_lead_score`). Không có ngành nào bị hardcode.
 
 Mỗi lead:
 1. **Web cũ còn sống** (`outreach_old_site`): fetch HTML trang chủ + vài trang con, làm gọn bằng code, LLM phân tích 1 lần
@@ -144,22 +144,23 @@ Ví dụ với $5 / 30 đêm (giá pages-google $0.012/lead): khoảng 100 Googl
 Xem kế hoạch đêm nay: `SELECT * FROM v_run_plan;` hoặc ô "Kế hoạch đêm nay" trên Metabase.
 Số lead **mới** thực tế có thể ít hơn mục tiêu vì lead trùng được gộp lại.
 
-## Chấm điểm và chọn khách (migration 18)
+## Công thức điểm (hàm `rescore()`, bản mới nhất ở `db/17-phone-kind.sql`)
 
-Trong **Lead đã crawl → Chờ kiểm tra Zalo**, mở từng doanh nghiệp, kiểm tra thủ công trên Zalo rồi đánh dấu từng số. Không truy vấn tài khoản Zalo tự động. Quy ước của Studio coi 02 (gồm 028, 024) là máy bàn/tổng đài, 1800 và 1900 là tổng đài. Định dạng đầu số trong vn_phone_kind là bộ lọc ứng viên, không chứng minh thuê bao đang hoạt động.
-
-**Sau nâng cấp, số cũ mặc định chưa xác minh.** Số gốc vẫn nằm trong contacts. Chỉ số di động có xác nhận mới được đưa vào businesses.phone, cộng 10 điểm và dùng trong danh sách gửi. Chưa kiểm tra và không có Zalo đều được 0 điểm liên hệ. Có thể tạo demo thủ công trước khi xác minh. Lịch tự tạo demo cần số đã xác minh và đủ điểm. Trạng thái new/to_contact được tính lại theo mốc 60, giữ các trạng thái bán hàng khác.
-
-| Tín hiệu | Điểm |
-|---|---:|
-| Đang tìm người làm web / lỗi đã kiểm tra | 50 / 35 |
-| Khai trương / mở chi nhánh | 30 / 25 |
-| Đang quảng cáo / tuyển marketing / fanpage hoạt động | 20 / 15 / 10 |
-| Chưa tìm thấy web riêng / lỗi chưa xác minh | 10 / 5 |
-| ≥ 50 đánh giá / điểm ≥ 4,3 / ngành ưu tiên | 10 mỗi tiêu chí |
-| Zalo đã xác minh / có email | 10 / 5 |
-
-Nhập căn cứ cho các tín hiệu thủ công. Tín hiệu hết hạn sau 30 ngày, áp dụng khi tính lại điểm. Quảng cáo từ Facebook trong 30 ngày qua cũng được tính, không cộng hai lần. Điểm giới hạn 0–100. Mỗi lần rescore, hệ số ngành cộng/trừ tối đa 5 điểm theo chênh lệch tỷ lệ chốt so với chung. Chỉ kích hoạt khi có ít nhất 100 khách trong ngành và 100 khách ngoài ngành đã nhắn ít nhất 30 ngày, tổng cộng ít nhất 10 đơn. Chỉ dùng các bản ghi có ngành lưu lúc gửi, xem view industry_adjustment.
+| Điều kiện | Điểm |
+|---|---|
+| Chưa có website | +40 |
+| Website chỉ là mạng xã hội / sàn TMĐT | +30 |
+| Website không truy cập được | +30 |
+| Web dựng bằng công cụ miễn phí (sites.google, wixsite...) | +20 |
+| Không SSL / Không responsive | +15 / +15 |
+| Copyright trước 2021 | +10 |
+| ≥ 50 review / Rating ≥ 4.3 | +10 / +10 |
+| Có số di động (đầu 02 = máy bàn, 1800/1900 = tổng đài → không tính, không dùng nhắn Zalo) | +10 |
+| Có email | +5 |
+| Ngành priority ≥ 2 | +10 |
+| Fanpage đang chạy quảng cáo | +15 |
+| Fanpage ≥ 1.000 follower | +10 |
+| Fanpage ghi website riêng (thực ra đã có web) | −20 |
 
 ## Lệnh hay dùng
 
@@ -182,6 +183,9 @@ lhx LhSyncApifyQta1      # 07 đồng bộ quota Apify (không tốn credit)
 
 # Vào SQL
 docker compose exec postgres psql -U leadhunter -d leads
+
+# Áp migration mới cho DB đang chạy (DB mới tự chạy mọi file trong db/ lúc khởi tạo)
+docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/17-phone-kind.sql
 
 # Backup
 docker compose exec postgres pg_dump -U leadhunter leads > backup-$(date +%F).sql
@@ -236,34 +240,3 @@ FROM crawl_jobs GROUP BY 1, 2 ORDER BY 1 DESC;
 - Apify ($5/tháng free) để dành cho Facebook. Token đặt ở `APIFY_TOKEN` trong `.env`.
 - Lỗi crawl được ghi ở `crawl_jobs.error`. Job `failed` sẽ được tự chạy lại ở lần sau.
 - Chỉ lưu liên hệ doanh nghiệp tự công khai. Ai từ chối thì đặt status `skip` và không liên hệ lại.
-
-## Theo dõi chuyển đổi trong Lead Studio
-
-**Nâng cấp DB hiện có** (đã áp dụng đến 16). Sao lưu DB rồi chạy từ thư mục gốc. DB mới tự chạy migration qua Docker. Nếu đã áp dụng 17 thì chỉ chạy 18 và rebuild Studio. Không xoá volume.
-
-```sh
-docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/17-sales.sql
-docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/18-conversion.sql
-docker compose up -d --build studio
-```
-
-1. Trong **Đã gửi → Chăm sóc**, ghi từng tương tác (xem, phản hồi, người quyết định, quan tâm, hỏi giá). Dữ liệu nhập tay, không đọc Zalo. Khách cũ cần nhập bổ sung, thời gian lịch sử là lúc nhập. Đánh dấu từ chối yêu cầu lý do, chuyển sang skip, xóa hẹn và chặn gửi lại trong Studio. Dùng lost cho cơ hội thất bại chưa có yêu cầu ngừng liên hệ.
-2. **Chờ báo giá** đứng đầu, tiếp theo là đã báo giá, quan tâm, phản hồi rồi mới tới lead chưa ghi nhận phản hồi. Điểm crawl giữ nguyên. Nhập số tiền VND và phạm vi, sao chép báo giá rồi tự gửi. Chỉ xác nhận khi đã gửi. Hỏi giá tạo nhắc sau 1 ngày, quan tâm hoặc báo giá sau 3 ngày khi chưa có lịch tương lai. Chỉnh hoặc bỏ hẹn ngay trên bảng. Ghi nhận liên hệ lại xoá hẹn đã quá hạn. Hệ thống không tự gửi.
-3. Xem báo cáo theo ngành và mẫu tin đầu của mỗi doanh nghiệp. Bảng hiển thị demo mới nhất. Các bản tạo trước migration thuộc nhóm tin cũ. Mẫu mới áp dụng theo quy tắc bên dưới. Đây là nhóm theo mẫu gốc, kể cả khi sửa tay. Chỉ sự kiện phản hồi, quan tâm, hỏi giá, từ chối được tính vào tỷ lệ phản hồi. Hỏi giá và báo giá là hai mốc riêng. Trạng thái Chốt cập nhật thủ công. So sánh trong cùng ngành và thời gian theo dõi tương đương, tránh kết luận từ mẫu nhỏ.
-4. Demo ban đầu tối đa 1 màn hình. Khi lead chuyển sang quan tâm, chọn tạo lại để dùng giới hạn đầy đủ. Chỉnh cả hai giới hạn trong Cài đặt → Tạo demo. Đặt bằng nhau để giữ cách tạo cũ.
-
-Kiểm thử sau khi cài dependency trong studio: `node --test studio/test/*.js` từ thư mục gốc và chạy `studio/test/sales.sql` bằng psql với ON_ERROR_STOP=1 trên DB thử nghiệm. Test SQL dùng transaction và rollback.
-
-### Cách tiếp cận, báo giá và đánh giá kết quả
-
-- Chọn mẫu trong hộp kiểm tra Zalo, sau đó tạo demo hoặc viết lại tin. Tự chọn ưu tiên lỗi đã xác minh, tiếp theo là quảng cáo, còn lại chia theo ID thành demo kèm ảnh, xin phép hoặc hỏi quy trình. Có thể tự chọn mẫu tìm người phụ trách. Kiểm tra tin trước khi gửi. Khi xác nhận, điền số ảnh thực tế, kể cả 0. Đây là so sánh mô tả, không đảm bảo hai nhóm tương đương.
-- Đã gửi → Chăm sóc → Trợ lý. Chỉ khi bấm gợi ý, nội dung bạn dán và ngành được chuyển đến LLM cấu hình sẵn. Xóa thông tin riêng trước khi dùng. Từ chối rõ ràng sẽ được đề xuất dừng liên hệ. Bạn vẫn cần lưu sự kiện thủ công.
-- Nhập phạm vi và giá ba gói cùng điều khoản, copy báo giá, chọn gói chính để lưu sau khi tự gửi. Khi chốt nhập doanh thu thực thu, khi mất khách nhập nguyên nhân. Báo cáo nhóm theo ngành, nguồn, khu vực, số ảnh, giờ VN, điểm và lý do. Dữ liệu cũ chưa ghi được tách riêng khi không có thông tin.
-
-### Portfolio và bản demo cho khách
-
-Mặc định chỉ xem tại máy chạy Docker. Portfolio ở http://localhost:8083/portfolio sử dụng dữ liệu trong Cài đặt → Portfolio và tên người gửi. Chưa nhập giới thiệu thì trang bị tắt. Chỉ điền dữ liệu được phép công khai. Trong chi tiết demo đã duyệt/đã gửi, tạo link 72 giờ hoặc thu hồi. Tạo lại thay link cũ. Ai giữ link đều xem được. Bản xem là các ảnh PNG chuyển màn hình và thao tác tư vấn minh họa, không nhận dữ liệu, không chạy HTML do AI tạo.
-
-Muốn chia sẻ bên ngoài, cấu hình reverse proxy HTTPS chỉ tới cổng showcase 8083, đặt SHOWCASE_URL thành URL gốc tương ứng rồi tạo lại container. Không đưa Studio 8082 ra Internet. Không ghi token URL vào access log. FORWARD_SHOWCASE_PORT đổi cổng local. Không có website nào được tự động xuất bản.
-
-Kiểm thử migration 18 trên DB thử nghiệm bằng studio/test/conversion.sql sau khi đã chạy 01–18.
